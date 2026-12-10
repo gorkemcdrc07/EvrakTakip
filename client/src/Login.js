@@ -6,6 +6,7 @@ import "./evora-login.css";
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, AlertCircle, Eye, EyeOff, LockKeyhole, Moon, Sun, UserRound } from "lucide-react";
+import { signInUnified, isLegacyTahakkuk, endUnifiedSession } from "./EvoraUnifiedAuth";
 import { supabase } from "./supabaseClient";
 import DemoModeBanner from "./components/DemoModeBanner";
 import useDarkMode from "./hooks/useDarkMode";
@@ -43,23 +44,24 @@ export default function Login() {
         setMesaj("");
         setLoading(true);
         try {
-            const { data, error } = await supabase
-                .from("login")
-                .select("*")
-                .eq("kullaniciAdi", kullaniciAdi.trim())
-                .eq("sifre", sifre);
-            if (error) throw error;
-            if (!data || data.length === 0) {
-                setMesaj("Hatalı kullanıcı adı veya şifre.");
-                setShake(true);
-                window.setTimeout(() => setShake(false), 520);
-                return;
+            const input=kullaniciAdi.trim();
+            await endUnifiedSession();
+            let username,displayName;
+            if(input.includes('@')){
+                const identity=await signInUnified(input,sifre);username=identity.username;
+                const names={admin:'Görkem Çadırcı',yaren:'Yaren Çirci',ozge:'Özge Bastırmacı',rabia:'Rabia Özdemir',refika:'Refika Özbey'};
+                displayName=names[username]||username;
+            }else{
+                if(!isLegacyTahakkuk(input))throw Error('Evrak, Kargo ve admin hesapları için eşleştirilmiş e-posta adresinizle giriş yapın.');
+                const {data,error}=await supabase.from('login').select('kullaniciAdi,kullanici').eq('kullaniciAdi',input).eq('sifre',sifre).maybeSingle();
+                if(error||!data)throw Error('Hatalı kullanıcı adı veya şifre.');
+                username=data.kullaniciAdi;displayName=data.kullanici||username;
             }
-
-            const accessRow = await fetchUserAccess(data[0].kullaniciAdi);
-            if(accessRow.unavailable){setMesaj("Yetki profili doğrulanamadı. Lütfen tekrar deneyin.");return;}
+            const accessRow = await fetchUserAccess(username);
+            if(accessRow.unavailable){await endUnifiedSession();setMesaj("Yetki profili doğrulanamadı. Lütfen tekrar deneyin.");return;}
 
             if (accessRow?.active === false) {
+                await endUnifiedSession();
                 setMesaj("Kullanıcı hesabınız pasif durumda. Yöneticinizle iletişime geçin.");
                 setShake(true);
                 window.setTimeout(() => setShake(false), 520);
@@ -67,22 +69,22 @@ export default function Login() {
             }
 
             const landing = firstAllowedScreen(accessRow);
-            if(!landing){setMesaj("Hesabınız için ekran yetkisi tanımlanmamış. Yöneticinizle iletişime geçin.");return;}
+            if(!landing){await endUnifiedSession();setMesaj("Hesabınız için ekran yetkisi tanımlanmamış. Yöneticinizle iletişime geçin.");return;}
             useTabStore.setState({tabs:[],activeTabId:null});
             if (remember) localStorage.setItem("remember_username", kullaniciAdi.trim());
             else localStorage.removeItem("remember_username");
 
             localStorage.setItem("auth", "true");
-            localStorage.setItem("username", kullaniciAdi.trim().toLocaleLowerCase("tr-TR"));
-            localStorage.setItem("ad", data[0].kullanici ?? kullaniciAdi);
+            localStorage.setItem("username", username.toLocaleLowerCase("tr-TR"));
+            localStorage.setItem("ad", displayName);
             localStorage.setItem("role", accessRow.role);
             await touchActivity("login", true);
-            await logAudit("Sisteme giriş yaptı", "session", kullaniciAdi.trim(), null, null, "/login");
+            await logAudit("Sisteme giriş yaptı", "session", username, null, null, "/login");
             evoraToast("success", "Çalışma alanınız hazır.", "EVORA’ya hoş geldiniz");
             navigate(`/app${landing}`, {replace:true});
         } catch (err) {
-            console.error(err);
-            setMesaj(/restricted|exceed|payment required|402/i.test(String(err?.message || "")) ? "Veritabanı kullanım kotası nedeniyle geçici olarak erişime kapalı. Yöneticinizle iletişime geçin." : "Bağlantı sırasında bir sorun oluştu. Lütfen tekrar deneyin.");
+            await endUnifiedSession();
+            setMesaj(/restricted|exceed|payment required|402/i.test(String(err?.message || "")) ? "Veritabanı kullanım kotası nedeniyle geçici olarak erişime kapalı. Yöneticinizle iletişime geçin." : (err?.message || "Bağlantı sırasında bir sorun oluştu. Lütfen tekrar deneyin."));
             setShake(true);
             window.setTimeout(() => setShake(false), 520);
         } finally {
@@ -108,10 +110,10 @@ export default function Login() {
                     <h1 id="evora28-heading">Hoş geldiniz.</h1>
                     <p className="evora28-subtitle">Çalışma alanınıza erişmek için giriş yapın.</p>
                     <form className={`evora28-form ${shake ? "evora28-shake" : ""}`} onSubmit={handleSubmit} aria-busy={loading}>
-                        <div className="evora28-group"><label htmlFor="username">Kullanıcı adı</label><div className="evora28-field"><UserRound size={20} aria-hidden="true"/><input id="username" type="text" autoComplete="username" value={kullaniciAdi} onChange={e=>setKullaniciAdi(e.target.value)} placeholder="Kullanıcı adınız" required disabled={loading}/></div></div>
+                        <div className="evora28-group"><label htmlFor="username">E-posta / Tahakkuk kullanıcı adı</label><div className="evora28-field"><UserRound size={20} aria-hidden="true"/><input id="username" type="text" autoComplete="username" value={kullaniciAdi} onChange={e=>setKullaniciAdi(e.target.value)} placeholder="Kurumsal e-posta adresiniz" required disabled={loading}/></div></div>
                         <div className="evora28-group"><label htmlFor="password">Şifre</label><div className="evora28-field"><LockKeyhole size={20} aria-hidden="true"/><input id="password" type={type} autoComplete="current-password" value={sifre} onChange={e=>setSifre(e.target.value)} onKeyDown={onPasswordKey} onKeyUp={onPasswordKey} onBlur={()=>setCapsLockOn(false)} placeholder="Şifreniz" required disabled={loading}/><button type="button" className="evora28-reveal" onClick={()=>setType(t=>t==="password"?"text":"password")} aria-label={type==="password"?"Şifreyi göster":"Şifreyi gizle"} aria-pressed={type!=="password"}>{type==="password"?<Eye size={19}/>:<EyeOff size={19}/>}</button></div></div>
                         {capsLockOn && <div className="evora28-caps" role="status"><AlertCircle size={16}/> Caps Lock açık</div>}
-                        <label className="evora28-remember"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)} disabled={loading}/> Kullanıcı adımı hatırla</label>
+                        <label className="evora28-remember"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)} disabled={loading}/> Giriş bilgilerimi hatırla (yalnızca ad / e-posta)</label>
                         {mesaj && <div className="evora28-error" role="alert"><AlertCircle size={18}/><span>{mesaj}</span></div>}
                         <button className="evora28-submit" type="submit" disabled={!canSubmit}>{loading ? <><span className="evora28-spinner"/> Giriş yapılıyor...</> : <>Giriş yap <ArrowRight size={19}/></>}</button>
                     </form>

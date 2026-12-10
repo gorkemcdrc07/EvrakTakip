@@ -1,3 +1,4 @@
+import {endUnifiedSession} from "./EvoraUnifiedAuth";
 import { RewardProfile } from "./EvoraRewards";
 import { usePermissions } from "./permissions/PermissionContext";
 import EtsTopNavigation from "./components/EtsTopNavigation";
@@ -209,7 +210,7 @@ export default function TopTabs() {
         if (tab.id === activeTabId && next) { setActiveTab(next.id); navigate(`/app${next.path}`); }
     };
     const scrollTabs = (direction) => tabStripRef.current?.scrollBy({ left: direction * 360, behavior: "smooth" });
-    const logout = () => { useTabStore.setState({tabs:[],activeTabId:null}); const cosmetics=Object.keys(localStorage).filter(k=>k.startsWith("evora.reward.v50:")).map(k=>[k,localStorage.getItem(k)]); localStorage.clear(); for(const [k,v] of cosmetics) if(v!==null)localStorage.setItem(k,v); navigate("/login"); };
+    const logout = async () => { useTabStore.setState({tabs:[],activeTabId:null}); await endUnifiedSession(); navigate("/login"); };
 
     return <>
         <header className="ets-header" data-permission-scope="global">

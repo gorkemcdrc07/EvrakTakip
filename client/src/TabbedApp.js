@@ -1,3 +1,4 @@
+import {unifiedClient,verifyUnified,isLegacyTahakkuk,endUnifiedSession} from "./EvoraUnifiedAuth";
 import { firstAllowedScreen } from "./services/permissionService";
 import {careerEnabled} from './EvoraCareerScope.mjs';
 import { RewardProvider, PersonalOverview, RewardPage } from "./EvoraRewards";
@@ -44,7 +45,7 @@ function TabbedAppContent() {
     }, [location.pathname, openTab, navigate, loading, canAccessScreen, landing, careerAllowed]);
 
     if (loading) return <EvoraLoading message="Çalışma alanınız hazırlanıyor…" />;
-    if(!landing) return <div className="grid min-h-screen place-items-center p-6"><div className="text-center"><h2>Çalışma alanına erişilemiyor</h2><p>Yetkinizi kontrol etmek için yöneticinize başvurun.</p><button type="button" onClick={()=>{useTabStore.setState({tabs:[],activeTabId:null});for(const k of ["auth","username","ad","role"])localStorage.removeItem(k);navigate("/login",{replace:true});}}>Çıkış yap</button></div></div>;
+    if(!landing) return <div className="grid min-h-screen place-items-center p-6"><div className="text-center"><h2>Çalışma alanına erişilemiyor</h2><p>Yetkinizi kontrol etmek için yöneticinize başvurun.</p><button type="button" onClick={async()=>{useTabStore.setState({tabs:[],activeTabId:null});await endUnifiedSession();navigate("/login",{replace:true});}}>Çıkış yap</button></div></div>;
     const ready=canAccessScreen(currentPath) && tabs.some(t=>t.id===activeTabId && t.path===currentPath);
 
     return (
@@ -90,6 +91,19 @@ function TabbedAppContent() {
 
 
 export default function TabbedApp() {
-    if(localStorage.getItem("auth")!=="true" || !localStorage.getItem("username"))return <Navigate to="/login" replace/>;
+    const username=localStorage.getItem('username')||'';
+    const logged=localStorage.getItem('auth')==='true'&&!!username;
+    const legacy=logged&&isLegacyTahakkuk(username);
+    const [verified,setVerified]=useState(null);
+    useEffect(()=>{
+        if(!logged||legacy)return;
+        let active=true;let busy=false;
+        const check=async()=>{if(busy)return;busy=true;try{await verifyUnified(unifiedClient,username);if(active)setVerified({username,ok:true});}catch{if(active){setVerified({username,ok:false});void endUnifiedSession();}}finally{busy=false;}};
+        void check();const timer=setInterval(check,60000);
+        const sub=unifiedClient?.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'&&active){setVerified({username,ok:false});}});
+        return()=>{active=false;clearInterval(timer);sub?.data?.subscription?.unsubscribe();};
+    },[logged,legacy,username]);
+    if(!logged||(!legacy&&verified?.username===username&&!verified.ok))return <Navigate to="/login" replace/>;
+    if(!legacy&&(verified?.username!==username||!verified.ok))return <EvoraLoading message="Güvenli oturum doğrulanıyor…"/>;
     return (<PermissionProvider><RewardProvider><TabbedAppContent /></RewardProvider></PermissionProvider>);
 }

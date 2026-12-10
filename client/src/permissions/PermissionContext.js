@@ -1,3 +1,4 @@
+import {endUnifiedSession} from "../EvoraUnifiedAuth";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabaseClient";
 import { createAllActionPermissions, createAllScreenPermissions, createRoleAccess, isAdminUsername, normalizeUsername } from "./permissionCatalog";
@@ -72,7 +73,7 @@ export function PermissionProvider({ children }) {
         localStorage.removeItem("username");
         localStorage.removeItem("ad");
         localStorage.removeItem("role");
-        window.location.assign("/login");
+        void endUnifiedSession().finally(()=>window.location.assign("/login"));
     }, [access]);
 
     const value = useMemo(() => ({
