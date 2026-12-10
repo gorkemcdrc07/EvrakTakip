@@ -1,7 +1,9 @@
 import { supabase, isDemoMode } from "../supabaseClient";
+import { unifiedClient, verifyUnified, isLegacyTahakkuk } from "../EvoraUnifiedAuth";
+import { careerUsername } from "../EvoraCareerScope.mjs";
 import {
     ACTION_DEFINITIONS,
-    resolveRole, effectiveRoleAccess,
+    resolveRole, effectiveRoleAccess, PERSONAL_POLICY_VERSION,
     ADMIN_ONLY_PATHS,
     REMOVED_SCREEN_PATHS,
     ALL_SCREENS,
@@ -74,9 +76,16 @@ export const canUseActionFromAccess = (access, path, action) => {
     return pathActions[action] === true;
 };
 
+const adminWriter=async()=>{
+    if(isDemoMode()) return supabase;
+    await verifyUnified(unifiedClient,"admin");
+    return unifiedClient;
+};
+
 export const fetchAdminUsers = async () => {
+    await adminWriter();
     const [{ data: loginRows, error: loginError }, { data: accessRows, error: accessError }] = await Promise.all([
-        supabase.from("login").select("*"),
+        supabase.from("login").select("kullaniciAdi,kullanici"),
         supabase.from("app_user_access").select("*"),
     ]);
 
@@ -97,7 +106,7 @@ export const fetchAdminUsers = async () => {
                 originalUsername: row.kullaniciAdi,
                 username,
                 displayName: row.kullanici || row.kullaniciAdi,
-                password: row.sifre || "",
+                password: "",
                 role: fallback.role,
                 active: admin ? true : configured?.active !== false,
                 configured: !!configured || admin,
@@ -126,17 +135,17 @@ const ensurePermissionShape = (screens = {}, actions = {}) => {
     return { normalizedScreens, normalizedActions };
 };
 
-export const saveAdminUser = async ({ isNew, originalUsername, username, displayName, password, role, active, screens, actions }) => {
+export const saveAdminUser = async ({ isNew, originalUsername, originalDisplayName, username, displayName, password, role, active, screens, actions }) => {
+    const writer=await adminWriter();
     const cleanUsername = normalizeUsername(username);
     if (!cleanUsername) throw new Error("Kullanıcı adı boş olamaz.");
     if (!String(displayName || "").trim()) throw new Error("Ad soyad boş olamaz.");
-    if (!String(password || "").trim()) throw new Error("Şifre boş olamaz.");
-
-    const admin = isAdminUsername(cleanUsername);
-    if(isNew && admin)throw new Error("Admin hesabı zaten ayrılmıştır.");
+    if (isNew && !String(password || "").trim()) throw new Error("Şifre boş olamaz.");
+    if (isAdminUsername(cleanUsername)) throw new Error("Ana admin hesabının yetkileri korunur.");
+    if (!isNew && String(password || "").trim() && !isLegacyTahakkuk(cleanUsername) && !isDemoMode()) throw new Error("Güvenli hesap şifreleri Supabase Auth üzerinden yönetilir.");
     if(!isNew && normalizeUsername(originalUsername)!==cleanUsername)throw new Error("Ödül geçmişini korumak için kullanıcı adı değiştirilemez.");
     const effectiveRole=resolveRole(cleanUsername,role);
-    const e=effectiveRoleAccess(cleanUsername,{role:effectiveRole,screen_permissions:{...screens,__evora_role_policy:2},action_permissions:actions});
+    const e=effectiveRoleAccess(cleanUsername,{role:effectiveRole,screen_permissions:{...screens,__evora_role_policy:PERSONAL_POLICY_VERSION},action_permissions:actions});
     const {normalizedScreens,normalizedActions}=ensurePermissionShape(e.screens,e.actions);
 
     const { data: duplicateRows, error: duplicateError } = await supabase
@@ -158,40 +167,39 @@ export const saveAdminUser = async ({ isNew, originalUsername, username, display
         }]);
         if (error) throw error;
     } else {
-        const { error } = await supabase
-            .from("login")
-            .update({
-                kullaniciAdi: cleanUsername,
-                kullanici: String(displayName).trim(),
-                sifre: String(password),
-            })
-            .eq("kullaniciAdi", originalUsername);
-        if (error) throw error;
+        // A permission-only edit must never reset a password or rewrite the login row.
+        const changes={};
+        if(String(displayName).trim()!==String(originalDisplayName||"").trim()) changes.kullanici=String(displayName).trim();
+        if(String(password||"").trim()) changes.sifre=String(password);
+        if(Object.keys(changes).length){
+            const { error } = await supabase.from("login").update(changes).eq("kullaniciAdi", originalUsername);
+            if (error) throw error;
+        }
     }
 
-    const { error: accessError } = await supabase.from("app_user_access").upsert({
+    const { data:savedAccess, error: accessError } = await writer.from("app_user_access").upsert({
         username: cleanUsername,
         role: effectiveRole,
-        active: admin ? true : active !== false,
-        screen_permissions: {...normalizedScreens,__evora_role_policy:2},
+        active: active !== false,
+        screen_permissions: {...normalizedScreens,__evora_role_policy:PERSONAL_POLICY_VERSION},
         action_permissions: normalizedActions,
         updated_at: new Date().toISOString(),
-    }, { onConflict: "username" });
+    }, { onConflict: "username" }).select("username,role,active,screen_permissions,action_permissions").single();
     if (accessError) throw accessError;
-
-    const oldKey = normalizeUsername(originalUsername);
-    if (!isNew && oldKey && oldKey !== cleanUsername) {
-        await supabase.from("app_user_access").delete().eq("username", oldKey);
-    }
+    if(savedAccess?.username!==cleanUsername || savedAccess?.screen_permissions?.__evora_role_policy!==PERSONAL_POLICY_VERSION) throw new Error("Yetki kaydı doğrulanamadı.");
+    const verified=effectiveRoleAccess(cleanUsername,savedAccess);
+    if(verified.role!==effectiveRole || savedAccess.active!==(active!==false) || ALL_SCREENS.some(({path})=>verified.screens[path]!==normalizedScreens[path] || ACTION_DEFINITIONS.some(({key})=>verified.actions[path][key]!==normalizedActions[path][key]))) throw new Error("Kaydedilen yetkiler beklenen değerlerle eşleşmiyor.");
 
     window.dispatchEvent(new Event("permissions:changed"));
 };
 
 export const deleteAdminUser = async (username) => {
+    const writer=await adminWriter();
     const cleanUsername = normalizeUsername(username);
     if (isAdminUsername(cleanUsername)) throw new Error("Ana admin kullanıcısı silinemez.");
+    if(careerUsername(cleanUsername)) throw new Error("Bağlı Auth hesabı silinemez. Kullanıcıyı pasife alın.");
 
-    const { error: accessError } = await supabase.from("app_user_access").delete().eq("username", cleanUsername);
+    const { error: accessError } = await writer.from("app_user_access").delete().eq("username", cleanUsername);
     if (accessError) throw accessError;
 
     const { error: loginError } = await supabase.from("login").delete().eq("kullaniciAdi", username);

@@ -93,8 +93,9 @@ export const ROLE_LABELS = { admin:"ADMİN", evrak_takip:"EVRAK TAKİP", tahakku
 export const ROLE_ROSTER = Object.freeze({admin:"admin",yaren:"evrak_takip",ozge:"evrak_takip",rabia:"evrak_takip",aleynagncl:"tahakkuk_takip",canan:"tahakkuk_takip",cagla123:"tahakkuk_takip",didem:"tahakkuk_takip",merve:"tahakkuk_takip",refika:"kargo_takip"});
 export const resolveRole=(username,storedRole)=>{
     const key=normalizeUsername(username);
-    if(Object.prototype.hasOwnProperty.call(ROLE_ROSTER,key))return ROLE_ROSTER[key];
-    return ["evrak_takip","tahakkuk_takip","kargo_takip"].includes(storedRole)?storedRole:"user";
+    if(isAdminUsername(key))return "admin";
+    if(["evrak_takip","tahakkuk_takip","kargo_takip","user"].includes(storedRole))return storedRole;
+    return ROLE_ROSTER[key] || "user";
 };
 const shared=["/anasayfa","/ExcelDonusum","/jpg-to-pdf","/pdf-sikistirma"];
 const rolePaths={evrak_takip:[...shared,"/evrak-ekle","/toplu-evraklar","/lokasyonlar","/projeler","/evrak-raporlari","/raporlar","/tutanak","/toplu-tutanak","/musteri-evraki","/tum-kargo-bilgileri","/hedef-kargo"],tahakkuk_takip:["/tahakkuk","/tahakkuk-takip"],kargo_takip:["/anasayfa","/kargo-bilgisi-ekle","/tum-kargo-bilgileri"],user:["/anasayfa"]};
@@ -108,9 +109,22 @@ export const createRoleAccess=(role)=>{
 };
 export const createDefaultAccessForUser=(username)=>createRoleAccess(resolveRole(username));
 export const getLegacyScreenPermissions=(username)=>createDefaultAccessForUser(username).screens;
-// A saved user's permissions may narrow the role, never expand it.
+// V3 explicitly saved personal grants are independent of role presets.
+// Older rows retain their original restricted-role behavior until an admin saves them.
+export const PERSONAL_POLICY_VERSION=3;
+export const isEditableScreen=path=>ALL_SCREENS.some(s=>s.path===path&&!s.adminOnly);
 export function effectiveRoleAccess(username,row){
-    const role=resolveRole(username,row?.role), defaults=createRoleAccess(role);
+    const explicit=row?.screen_permissions?.__evora_role_policy===PERSONAL_POLICY_VERSION;
+    const key=normalizeUsername(username);
+    const role=resolveRole(username,explicit?row?.role:(ROLE_ROSTER[key]||row?.role)), defaults=createRoleAccess(role);
+    if(role!=="admin" && explicit){
+        const screens=createAllScreenPermissions(false),actions=createAllActionPermissions(false);
+        for(const {path} of ALL_SCREENS){
+            screens[path]=isEditableScreen(path)&&row.screen_permissions?.[path]===true;
+            for(const a of ACTION_DEFINITIONS) actions[path][a.key]=screens[path]&&row.action_permissions?.[path]?.[a.key]===true;
+        }
+        return {screens,actions,role};
+    }
     if(role==="admin" || !row || row.role!==role) return {...defaults,role};
     const screens={...defaults.screens},actions=createAllActionPermissions(false);
     const updated=row.screen_permissions?.__evora_role_policy===2;

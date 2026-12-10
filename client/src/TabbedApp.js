@@ -6,6 +6,7 @@ import { EvoraLoading } from "./EvoraFeedback";
 import React, { useEffect, useState, Suspense } from "react";
 import { useLocation, useNavigate, Navigate } from "react-router-dom";
 import TopTabs from "./TopTabs";
+import EvoraPush from "./EvoraPush";
 import useTabStore from "./stores/tabStore";
 import { screenRegistry } from "./screenRegistry";
 import "./ets-v1.css";
@@ -51,6 +52,7 @@ function TabbedAppContent() {
     return (
         <div className="ets-v1-shell flex h-screen flex-col overflow-hidden bg-[#f4f6f9] text-[#101827] dark:bg-[#0c111b] dark:text-gray-100">
             <PermissionActionGuard />
+            {careerAllowed && <EvoraPush key={username} client={unifiedClient} verify={c=>verifyUnified(c,username).then(v=>v.uid)} username={username} onboarding/>}
             {access.role==="admin" && <EvoraScreenBoundary><Suspense fallback={null}><EvrakTakipAssistant /></Suspense></EvoraScreenBoundary>}
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <TopTabs />
