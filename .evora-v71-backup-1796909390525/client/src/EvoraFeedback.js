@@ -1,0 +1,29 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { CheckCircle2, AlertCircle, AlertTriangle, Info, X, Trophy, Star, Zap } from 'lucide-react';
+import EvoraBrand from './EvoraBrand';
+import './evora-workspace.css';
+import './evora-toast-v60.css';
+import {ChestArt} from './EvoraChestArt';
+import './evora-chests.css';
+const EVENT='evora:toast', ACHIEVEMENT='evora:achievement', CLEAR='evora:achievement-clear';
+let sequence=0;
+export function evoraToast(type,message,title){window.dispatchEvent(new CustomEvent(EVENT,{detail:{id:++sequence,type,message,title}}));}
+export function evoraCelebrate(payload){window.dispatchEvent(new CustomEvent(ACHIEVEMENT,{detail:{...payload,id:++sequence}}));}
+export function clearEvoraCelebrations(owner){window.dispatchEvent(new CustomEvent(CLEAR,{detail:{owner}}));}
+const types={success:[CheckCircle2,'İşlem başarılı'],error:[AlertCircle,'İşlem tamamlanamadı'],warning:[AlertTriangle,'Dikkat'],info:[Info,'Bilgilendirme']};
+const duration=5500;
+function Celebration({item,close}){
+ useEffect(()=>{const t=setTimeout(close,duration);return()=>clearTimeout(t);},[close]);
+ const chest=item.milestones.find(m=>m.kind==='chest'),level=item.milestones.some(m=>m.kind==='level'),unlocks=[...new Set(item.milestones.flatMap(m=>m.unlocked||[]))];
+ return <div className="ev60-celebration-layer"><div className="ev60-celebration" role="status" aria-live="polite"><div className="ev60-celebration-light" aria-hidden="true"/><div className="ev60-confetti" aria-hidden="true">{Array.from({length:36},(_,i)=>{const a=i*2.39996323,r=70+(i%9)*16;return <i key={i} style={{'--dx':Math.cos(a)*r+'px','--dy':Math.sin(a)*r+'px','--rot':i*73+'deg','--delay':(i%7)*35+'ms','--spark':['#f7ca72','#8feaff','#b8a6ff','#59d5a8'][i%4]}}/>})}</div><button className="ev60-celebrate-close" type="button" onClick={close} aria-label="Kutlamayı kapat"><X size={20}/></button><div className="ev60-celebrate-emblem" aria-hidden="true"><div className="ev60-emblem-orbit"/><div className="ev60-emblem-core">{chest?<span className="ev67-celebrate-chest"><ChestArt kind={chest.chestKind} opened/></span>:level?<Trophy size={45}/>:<Star size={45}/>}</div><i>✦</i><b>✧</b></div><div className="ev60-celebrate-kicker">EVORA · {chest?'SANDIK AÇILDI':level?'YENİ SEVİYE':'YENİ BAŞARI'}</div><h2>Tebrikler!</h2><p className="ev60-celebrate-sub">{level?`${item.level}. seviyeye ulaştın!`:'Emeğine sağlık, bir adım daha ilerledin.'}</p><div className="ev60-celebrate-list">{item.milestones.map(m=><div key={m.id}><CheckCircle2 size={19}/><span><strong>{m.title}</strong><small>{m.body}</small></span></div>)}</div>{unlocks.length>0&&<div className="ev60-unlocks"><strong>Açılan ödüller</strong><div>{unlocks.map(n=><span key={n}>✦ {n}</span>)}</div></div>}<div className="ev60-celebrate-foot"><span><Zap size={16}/> {Number(item.xp||0).toLocaleString('tr-TR')} toplam XP</span><button type="button" onClick={close}>Devam et</button></div><div className="ev60-celebrate-progress" aria-hidden="true" style={{animationDuration:duration+'ms'}}/></div></div>;
+}
+export function EvoraToastHost(){
+ const [items,setItems]=useState([]),[queue,setQueue]=useState([]),[savingCelebration,setSavingCelebration]=useState(false);const timers=useRef(new Map());
+ const remove=id=>{clearTimeout(timers.current.get(id));timers.current.delete(id);setItems(rows=>rows.filter(r=>r.id!==id));};
+ const current=queue[0];
+ useEffect(()=>{const check=()=>setSavingCelebration(!!document.querySelector(".evora-celebration,.evora-loading--overlay"));const observer=new MutationObserver(check);observer.observe(document.body,{childList:true,subtree:true});check();return()=>observer.disconnect();},[]);const close=React.useCallback(()=>setQueue(rows=>rows.slice(1)),[]);
+ useEffect(()=>{const map=timers.current;const receive=({detail})=>{if(!detail?.message)return;const item={...detail,type:types[detail.type]?detail.type:'info'};setItems(rows=>[...rows.slice(-3),item]);map.set(item.id,setTimeout(()=>{map.delete(item.id);setItems(rows=>rows.filter(r=>r.id!==item.id));},item.type==='error'?8500:4500));};const achievement=({detail})=>{if(!detail?.owner||!detail?.milestones?.length)return;setQueue(rows=>[...rows,detail]);};const clear=({detail})=>setQueue(rows=>rows.filter(r=>r.owner!==detail?.owner));window.addEventListener(EVENT,receive);window.addEventListener(ACHIEVEMENT,achievement);window.addEventListener(CLEAR,clear);return()=>{window.removeEventListener(EVENT,receive);window.removeEventListener(ACHIEVEMENT,achievement);window.removeEventListener(CLEAR,clear);map.forEach(clearTimeout);map.clear();};},[]);
+ return createPortal(<><div className="evora-toast-stack" aria-label="İşlem bildirimleri">{items.map(item=>{const [Icon,label]=types[item.type];return <div key={item.id} className={`evora-toast evora-toast--${item.type}`} role={item.type==='error'?'alert':'status'}><span className="ev60-toast-icon"><Icon className="evora-toast-icon" size={22}/></span><div className="evora-toast-copy"><strong>{item.title||label}</strong><p>{item.message}</p></div><button type="button" aria-label="Bildirimi kapat" onClick={()=>remove(item.id)}><X size={17}/></button><div className="evora-toast-time" style={{animationDuration:item.type==='error'?'8.5s':'4.5s'}}/></div>})}</div>{current&&!savingCelebration&&<Celebration key={current.id} item={current} close={close}/>}</>,document.body);
+}
+export function EvoraLoading({message='Ekran hazırlanıyor…',detail='Lütfen bekleyin.',blocking=true}){return <div className={`evora-loading ${blocking?'evora-loading--overlay':'evora-loading--inline'}`} role="status" aria-live="polite"><div className="evora-loading-content"><EvoraBrand variant="loading"/><strong>{message}</strong><span>{detail}</span><div className="evora-loading-track" aria-hidden="true"><i/></div></div></div>;}

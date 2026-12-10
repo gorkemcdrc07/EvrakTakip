@@ -1,0 +1,92 @@
+import { firstAllowedScreen } from "./services/permissionService";
+import { RewardProvider, PersonalOverview, RewardPage } from "./EvoraRewards";
+import { EvoraLoading } from "./EvoraFeedback";
+import React, { useEffect, Suspense } from "react";
+import { useLocation, useNavigate, Navigate } from "react-router-dom";
+import TopTabs from "./TopTabs";
+import useTabStore from "./stores/tabStore";
+import { screenRegistry } from "./screenRegistry";
+import "./ets-v1.css";
+import PermissionActionGuard from "./components/PermissionActionGuard";
+import EvrakTakipAssistant from "./components/EvrakTakipAssistant";
+import { PermissionProvider, usePermissions } from "./permissions/PermissionContext";
+
+function TabbedAppContent() {
+    const location = useLocation();
+    const navigate = useNavigate();
+    const tabs = useTabStore((s) => s.tabs);
+    const activeTabId = useTabStore((s) => s.activeTabId);
+    const openTab = useTabStore((s) => s.openTab);
+    const { canAccessScreen, loading, access } = usePermissions();
+
+    const landing=firstAllowedScreen(access);
+    const currentPath=location.pathname.replace(/^\/app/, "") || landing;
+    const career=currentPath==="/kariyer";
+    useEffect(() => {
+        const currentPath = location.pathname.replace(/^\/app/, "") || landing;
+        const screen = screenRegistry[currentPath];
+
+        if (loading) return;
+        if (!landing) return;
+        if(currentPath==="/kariyer") return;
+        if (location.pathname === "/app" || location.pathname === "/app/" || !screen || !canAccessScreen(currentPath)) { navigate(`/app${landing}`, { replace: true }); return; }
+        if (screen) {
+            openTab({
+                path: currentPath,
+                title: screen.title,
+            });
+        }
+    }, [location.pathname, openTab, navigate, loading, canAccessScreen, landing]);
+
+    if (loading) return <EvoraLoading message="Çalışma alanınız hazırlanıyor…" />;
+    if(!landing) return <div className="grid min-h-screen place-items-center p-6"><div className="text-center"><h2>Çalışma alanına erişilemiyor</h2><p>Yetkinizi kontrol etmek için yöneticinize başvurun.</p><button type="button" onClick={()=>{useTabStore.setState({tabs:[],activeTabId:null});for(const k of ["auth","username","ad","role"])localStorage.removeItem(k);navigate("/login",{replace:true});}}>Çıkış yap</button></div></div>;
+    const ready=canAccessScreen(currentPath) && tabs.some(t=>t.id===activeTabId && t.path===currentPath);
+
+    return (
+        <div className="ets-v1-shell flex h-screen flex-col overflow-hidden bg-[#f4f6f9] text-[#101827] dark:bg-[#0c111b] dark:text-gray-100">
+            <PermissionActionGuard />
+            {access.role==="admin" && <EvrakTakipAssistant />}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <TopTabs />
+            <main className="min-h-0 flex-1 overflow-hidden">
+                {career && <RewardPage onBack={()=>{const from=location.state?.from;const path=typeof from==="string"?from.replace(/^\/app/, ""):"";navigate(`/app${screenRegistry[path]&&canAccessScreen(path)?path:landing}`)}}/>}
+                {!career && !ready && <EvoraLoading message="Çalışma alanınız hazırlanıyor…" />}
+                <Suspense fallback={<EvoraLoading message="Ekran hazırlanıyor…" />}>
+                    {tabs.filter(tab=>canAccessScreen(tab.path)).map((tab) => {
+                        const Screen = screenRegistry[tab.path]?.component;
+
+                        if (!Screen) return null;
+                        const allowed = canAccessScreen(tab.path);
+
+                        return (
+                            <div
+                                key={tab.id}
+                                className="h-full overflow-y-auto"
+                                style={{
+                                    display: !career && ready && activeTabId === tab.id ? "block" : "none",
+                                }}
+                            >
+                                {allowed ? (tab.path==="/anasayfa" && access.role!=="admin" ? <PersonalOverview/> : <Screen tabId={tab.id} />) : (
+                                    <div className="grid min-h-[70vh] place-items-center bg-slate-50 p-6 dark:bg-[#0b1220]">
+                                        <div className="max-w-md rounded-3xl border border-amber-200 bg-white p-8 text-center shadow-sm dark:border-amber-500/20 dark:bg-[#111927]">
+                                            <div className="text-3xl">🔒</div>
+                                            <h2 className="mt-4 text-xl font-black text-slate-900 dark:text-white">Bu ekrana erişim yetkiniz yok</h2>
+                                            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Ekran yetkiniz yönetici tarafından kapatılmış.</p>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                </Suspense>
+            </main>
+            </div>
+        </div>
+    );
+}
+
+
+export default function TabbedApp() {
+    if(localStorage.getItem("auth")!=="true" || !localStorage.getItem("username"))return <Navigate to="/login" replace/>;
+    return (<PermissionProvider><RewardProvider><TabbedAppContent /></RewardProvider></PermissionProvider>);
+}

@@ -1,9 +1,12 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import useDarkMode from "../hooks/useDarkMode";
-import { ArrowLeft, ArrowRight, Barcode, Building2, CheckCircle2, Download, FileText, Plus, RotateCcw, ScanLine, Settings2, ShieldCheck, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Barcode, Building2, Download, FileText, Plus, RotateCcw, ScanLine, Settings2, ShieldCheck, Trash2, X } from "lucide-react";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
+import { EvoraLoading, evoraToast } from "../EvoraFeedback";
+import EvoraConfirm from "../EvoraConfirm";
+import "../evora-musteri-evraklari.css";
 
 const STAMP_URL = "/images/kase.png";
 
@@ -394,11 +397,11 @@ function parseBarcode(raw) {
     if (!raw) return null;
     const text = normalizeBarcodeText(raw);
     const noMatch =
-        text.match(/["']?no["']?\s*[\.\:\=\-]?\s*["']?([a-z0-9]{16})["']?/i) ||
+        text.match(/["']?no["']?\s*[.:=-]?\s*["']?([a-z0-9]{16})["']?/i) ||
         text.match(/\b([a-z]{2}\d{14})\b/i);
     const tarihMatch =
-        text.match(/["']?tarih["']?\s*[\.\:\=\-]?\s*["']?(\d{4}-\d{2}-\d{2})["']?/i) ||
-        text.match(/["']?sevktarihi["']?\s*[\.\:\=\-]?\s*["']?(\d{4}-\d{2}-\d{2})["']?/i);
+        text.match(/["']?tarih["']?\s*[.:=-]?\s*["']?(\d{4}-\d{2}-\d{2})["']?/i) ||
+        text.match(/["']?sevktarihi["']?\s*[.:=-]?\s*["']?(\d{4}-\d{2}-\d{2})["']?/i);
     const noVal = noMatch?.[1] ? noMatch[1].toUpperCase().trim() : null;
     const tarihVal = tarihMatch?.[1] ? formatDateToTR(tarihMatch[1]) : "";
     if (!noVal) return null;
@@ -425,6 +428,31 @@ export default function MusteriEvraklari() {
     const [lastRawScan, setLastRawScan] = useState("");
     const [showSettings, setShowSettings] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
+    const [exportProgress, setExportProgress] = useState(0);
+    const [confirmClear, setConfirmClear] = useState(false);
+    const [page, setPage] = useState(1);
+    const [pageSize, setPageSize] = useState(8);
+    const tableRef = useRef(null);
+    const rootRef = useRef(null);
+    const exportingRef = useRef(false);
+    const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+    const activePage = Math.min(page, totalPages);
+    const visibleRows = rows.slice((activePage - 1) * pageSize, activePage * pageSize);
+    useEffect(() => {
+        const root = rootRef.current, table = tableRef.current;
+        if (!root || !table) return;
+        const measure = () => {
+            if (!root.getClientRects().length || root.clientWidth === 0) return;
+            const height = Math.max(380, window.innerHeight - Math.max(0, root.getBoundingClientRect().top) - 36);
+            root.style.setProperty('--mev-height', `${height}px`);
+            if (table.clientHeight > 0) setPageSize(Math.max(1, Math.min(50, Math.floor((table.clientHeight - 36) / 44))));
+        };
+        const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+        observer?.observe(table); observer?.observe(root);
+        window.addEventListener('resize', measure); measure();
+        return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
+    }, []);
+    useEffect(() => { setPage(p => Math.min(p, totalPages)); }, [totalPages]);
 
     const [scanMode, setScanMode] = useState(false);
     const [scanBuffer, setScanBuffer] = useState("");
@@ -516,24 +544,24 @@ export default function MusteriEvraklari() {
 
         if (!cleanNo) {
             setLastRawScan(rawForError); setParseError("NO_BULUNAMADI");
-            setTimeout(() => setParseError(null), 3500); playBeep(false); return false;
+            setTimeout(() => setParseError(null), 3500); playBeep(false); evoraToast("warning", "Geçerli irsaliye numarası bulunamadı."); return false;
         }
         if (cleanNo.length !== 16) {
             setLastRawScan(rawForError || cleanNo);
             setParseError({ type: "UZUNLUK_HATASI", val: cleanNo, len: cleanNo.length });
-            setTimeout(() => setParseError(null), 3500); playBeep(false); return false;
+            setTimeout(() => setParseError(null), 3500); playBeep(false); evoraToast("warning", "İrsaliye numarası 16 karakter olmalıdır."); return false;
         }
         if (dupCheck) {
             const exists = rows.some((r) => r.irsaliye === cleanNo);
             if (exists) {
-                setDupWarning(cleanNo); setTimeout(() => setDupWarning(null), 2500); playBeep(false); return false;
+                setDupWarning(cleanNo); setTimeout(() => setDupWarning(null), 2500); playBeep(false); evoraToast("warning", "Bu irsaliye zaten listede bulunuyor."); return false;
             }
         }
 
         const fallbackToday = new Date().toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" });
         const id = Date.now() + Math.floor(Math.random() * 1000);
         setRows((prev) => [{ id, tarih: cleanDate || fallbackToday, irsaliye: cleanNo }, ...prev]);
-        setFlashId(id); setTimeout(() => setFlashId(null), 500); playBeep(true);
+        setPage(1); setFlashId(id); setTimeout(() => setFlashId(null), 500); playBeep(true); evoraToast("success", `${cleanNo} listeye eklendi.`, "İrsaliye eklendi");
         return true;
     }, [rows, dupCheck, playBeep]);
 
@@ -544,7 +572,7 @@ export default function MusteriEvraklari() {
         const parsed = parseBarcode(trimmed);
         if (!parsed?.irsaliye) {
             setLastRawScan(trimmed); playBeep(false); setParseError("NO_BULUNAMADI");
-            setTimeout(() => setParseError(null), 3500); return false;
+            setTimeout(() => setParseError(null), 3500); evoraToast("warning", "Barkodda geçerli irsaliye numarası bulunamadı."); return false;
         }
         const success = insertRow(parsed.irsaliye, parsed.tarih, trimmed);
         if (success) {
@@ -568,6 +596,7 @@ export default function MusteriEvraklari() {
 
     useEffect(() => {
         const finalizeScan = () => {
+            if (scanTimeoutRef.current) { clearTimeout(scanTimeoutRef.current); scanTimeoutRef.current = null; }
             const payload = bufferRef.current.trim();
             if (!payload) return;
             addRow(payload);
@@ -578,7 +607,7 @@ export default function MusteriEvraklari() {
             scanTimeoutRef.current = setTimeout(finalizeScan, 180);
         };
         const handleKeyDown = (e) => {
-            if (!scanMode) return;
+            if (!scanMode || exportingRef.current || document.activeElement !== scanAreaRef.current || !scanAreaRef.current?.getClientRects().length) return;
             const tag = document.activeElement?.tagName;
             if (tag === "TEXTAREA" && document.activeElement !== scanAreaRef.current) return;
             if (tag === "INPUT") return;
@@ -598,17 +627,19 @@ export default function MusteriEvraklari() {
 
     const updateRow = (id, field, value) =>
         setRows((prev) => prev.map((row) => row.id === id ? { ...row, [field]: value } : row));
-    const deleteRow = (id) =>
+    const deleteRow = (id) => {
         setRows((prev) => prev.filter((r) => r.id !== id));
+        evoraToast("success", "İrsaliye listeden kaldırıldı.");
+    };
     const handleClear = () => {
         if (rows.length === 0) return;
-        if (window.confirm("Tüm irsaliye kayıtları silinsin mi?")) setRows([]);
+        stopScanMode(); setConfirmClear(true);
     };
 
     const waitForImages = useCallback(async (container) => {
         const imgs = Array.from(container.querySelectorAll("img"));
         await Promise.all(imgs.map((img) =>
-            img.complete && img.naturalWidth > 0
+            img.complete
                 ? Promise.resolve()
                 : new Promise((res) => { img.onload = res; img.onerror = res; })
         ));
@@ -616,24 +647,28 @@ export default function MusteriEvraklari() {
 
     const exportPDF = useCallback(async () => {
         const pageElements = Array.from(printSheetRef.current?.querySelectorAll(".pdf-page") || []);
-        if (!pageElements.length) return;
+        if (!pageElements.length || exportingRef.current) return;
+        stopScanMode();
+        exportingRef.current = true;
         try {
-            setIsExporting(true);
+            setExportProgress(0); setIsExporting(true);
             const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
             for (let i = 0; i < pageElements.length; i++) {
                 await waitForImages(pageElements[i]);
                 const canvas = await html2canvas(pageElements[i], { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false });
                 if (i > 0) pdf.addPage();
                 pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, 210, 297);
+                setExportProgress(Math.round((i + 1) * 100 / pageElements.length));
             }
             pdf.save("evrak-teslim-tutanagi-" + today().replaceAll(".", "-") + ".pdf");
+            evoraToast("success", `${pageElements.length} sayfalık PDF hazırlandı.`, "PDF oluşturuldu");
         } catch (err) {
             console.error("PDF export hatası:", err);
-            alert("PDF oluşturulurken bir hata oluştu.");
+            evoraToast("error", "PDF oluşturulurken bir hata oluştu.");
         } finally {
-            setIsExporting(false);
+            exportingRef.current = false; setIsExporting(false);
         }
-    }, [waitForImages]);
+    }, [waitForImages, stopScanMode]);
 
     const handleGoHome = (e) => {
         e.preventDefault();
@@ -644,68 +679,21 @@ export default function MusteriEvraklari() {
         <>
             <style>{styles}</style>
 
-            <div className="mev">
+            <div className="mev mev47" ref={rootRef}>
                 <div className="mev-inner">
 
-                    <section className="mev-hero">
-                        <div className="mev-topbar">
-                            <button className="mev-home-btn" onClick={handleGoHome} title="Ana sayfaya dön">
-                                <span className="mev-home-btn-arrow"><ArrowLeft size={17} /></span>
-                            </button>
-                            <div className="mev-date-chip">
-                                <span className="mev-dot" />
-                                Teslim tarihi · {today()}
-                            </div>
-                        </div>
-
-                        <div className="mev-header">
-                            <div className="mev-header-icon"><FileText size={22} /></div>
-                            <div className="mev-header-copy">
-                                <div className="mev-eyebrow"><ShieldCheck size={12} /> Evrak Teslim Merkezi</div>
-                                <h1 className="mev-title">Müşteri <span>Evrakları</span></h1>
-                                <p className="mev-subtitle">Teslim taraflarını belirleyin, irsaliyeleri manuel veya barkod ile ekleyin ve teslim tutanağını PDF olarak oluşturun.</p>
-                            </div>
-                        </div>
-                    </section>
-
-                    <section className="mev-workflow">
-                        <div className="mev-step active done">
-                            <div className="mev-step-no"><CheckCircle2 size={15} /></div>
-                            <div><strong>Tarafları Kontrol Et</strong><span>Teslim eden ve alan firma bilgileri</span></div>
-                        </div>
-                        <div className={`mev-step ${rows.length ? "active done" : "active"}`}>
-                            <div className="mev-step-no">{rows.length ? <CheckCircle2 size={15} /> : <ScanLine size={15} />}</div>
-                            <div><strong>İrsaliyeleri Ekle</strong><span>Manuel giriş veya barkod okutma</span></div>
-                        </div>
-                        <div className={`mev-step ${rows.length ? "active" : ""}`}>
-                            <div className="mev-step-no"><Download size={15} /></div>
-                            <div><strong>Tutanağı Oluştur</strong><span>Kontrol et ve PDF olarak indir</span></div>
-                        </div>
-                    </section>
-
-                    <section className="mev-summary">
-                        <div className="mev-summary-card">
-                            <div className="mev-summary-label">İrsaliye</div>
-                            <div className="mev-summary-value">{rows.length}</div>
-                            <div className="mev-summary-note">Listede bulunan kayıt</div>
-                        </div>
-                        <div className="mev-summary-card">
-                            <div className="mev-summary-label">Okutma</div>
-                            <div className="mev-summary-value">{scanMode ? "Aktif" : "Hazır"}</div>
-                            <div className="mev-summary-note">Barkod okuyucu durumu</div>
-                        </div>
-                        <div className="mev-summary-card">
-                            <div className="mev-summary-label">Tekrar Kontrolü</div>
-                            <div className="mev-summary-value">{dupCheck ? "Açık" : "Kapalı"}</div>
-                            <div className="mev-summary-note">Mükerrer kayıt koruması</div>
-                        </div>
-                        <div className="mev-summary-card">
-                            <div className="mev-summary-label">PDF Sayfası</div>
-                            <div className="mev-summary-value">{pdfPages.length}</div>
-                            <div className="mev-summary-note">Oluşturulacak tutanak</div>
-                        </div>
-                    </section>
-
+                    <header className="mev47-header">
+                        <div className="mev47-title"><button type="button" className="mev-home-btn" onClick={handleGoHome} title="Ana sayfaya dön"><ArrowLeft size={18}/></button><div><div className="evora-eyebrow">EVORA / BELGE YÖNETİMİ</div><h1>Müşteri Evrakları</h1><p>İrsaliye okutun ve teslim tutanağı oluşturun.</p></div></div>
+                        <div className="mev47-date"><span className="mev-dot"/> Teslim tarihi: {today()}</div>
+                    </header>
+                    <div className="mev47-metrics">
+                        <div><FileText size={19}/><span>İrsaliye<strong>{rows.length}</strong></span></div>
+                        <div><ScanLine size={19}/><span>Okutma<strong>{scanMode ? "Aktif" : "Hazır"}</strong></span></div>
+                        <div><ShieldCheck size={19}/><span>Tekrar kontrolü<strong>{dupCheck ? "Açık" : "Kapalı"}</strong></span></div>
+                        <div><Download size={19}/><span>PDF sayfası<strong>{pdfPages.length}</strong></span></div>
+                    </div>
+                    <div className="mev47-work">
+                    <aside className="mev47-parties">
                     {/* ── TARAFLAR ── */}
                     <div className="mev-glass">
                         <div className="mev-section-head">
@@ -740,8 +728,9 @@ export default function MusteriEvraklari() {
                         <textarea className="mev-desc-input" value={aciklama} rows={4} readOnly />
                     </div>
 
+                    </aside>
                     {/* ── İRSALİYE LİSTESİ ── */}
-                    <div className="mev-glass">
+                    <div className="mev-glass mev47-list">
                         <div className="mev-scanner-header">
                             <div className="mev-scanner-left">
                                 <div className="mev-scanner-title">İrsaliye Listesi</div>
@@ -833,27 +822,27 @@ export default function MusteriEvraklari() {
                                 type="button"
                                 className="mev-add-btn"
                                 onClick={handleManualAdd}
-                                style={{ minHeight: 56, padding: "0 1.5rem" }}
+                                style={{ minHeight: 42, padding: "0 12px" }}
                             >
                                 <Plus size={15} /> Manuel Ekle
                             </button>
                         </div>
 
                         {/* ── BARKOD OKUTMA ALANI ── */}
-                        <div style={{ marginBottom: "1.75rem" }}>
+                        <div className="mev47-scanner">
                             <div
                                 ref={scanAreaRef}
                                 tabIndex={0}
                                 className={`mev-barcode-field${scanMode ? " scanning" : ""}`}
-                                onClick={startScanMode}
+                                onClick={() => { if (!scanMode) startScanMode(); else scanAreaRef.current?.focus(); }}
                                 style={{
-                                    minHeight: 92,
+                                    minHeight: 60,
                                     cursor: "pointer",
                                     display: "flex",
                                     flexDirection: "column",
                                     alignItems: "stretch",
                                     justifyContent: "center",
-                                    padding: "1.25rem 1.4rem"
+                                    padding: "8px 12px"
                                 }}
                             >
                                 <div style={{ display: "flex", alignItems: "center", gap: "0.9rem", width: "100%", position: "relative", zIndex: 1 }}>
@@ -890,7 +879,7 @@ export default function MusteriEvraklari() {
                         </div>
 
                         {/* ── TABLO ── */}
-                        <div className="mev-table-outer">
+                        <div className="mev-table-outer" ref={tableRef}>
                             <table className="mev-table">
                                 <thead>
                                     <tr>
@@ -913,9 +902,9 @@ export default function MusteriEvraklari() {
                                             </td>
                                         </tr>
                                     ) : (
-                                        rows.map((row, i) => (
+                                        visibleRows.map((row, i) => (
                                             <tr key={row.id} className={flashId === row.id ? "mev-flash" : ""}>
-                                                <td className="mev-td-no">{rows.length - i}</td>
+                                                <td className="mev-td-no">{rows.length - (activePage - 1) * pageSize - i}</td>
                                                 <td className="mev-td-date">
                                                     <input
                                                         type="text"
@@ -945,10 +934,12 @@ export default function MusteriEvraklari() {
                                 </tbody>
                             </table>
                         </div>
+                        <div className="mev47-pagination"><span>{rows.length ? (activePage-1)*pageSize+1 : 0}–{Math.min(rows.length,activePage*pageSize)} / {rows.length} kayıt</span><div><button type="button" className="evora-btn" disabled={activePage===1} onClick={()=>setPage(activePage-1)} aria-label="Önceki sayfa"><ArrowLeft size={15}/></button><strong>{activePage} / {totalPages}</strong><button type="button" className="evora-btn" disabled={activePage===totalPages} onClick={()=>setPage(activePage+1)} aria-label="Sonraki sayfa"><ArrowRight size={15}/></button></div><span>Otomatik satır</span></div>
+                    </div>
                     </div>
 
                     {/* ── ACTIONS ── */}
-                    <div className="mev-actions">
+                    <div className="mev-actions"><span className="mev47-footer-note"><FileText size={16}/> {rows.length} irsaliye · {pdfPages.length} PDF sayfası</span>
                         <button type="button" className="mev-btn-ghost" onClick={handleClear}>
                             <RotateCcw size={14} /> Sıfırla
                         </button>
@@ -1028,6 +1019,8 @@ export default function MusteriEvraklari() {
 
                 </div>
             </div>
+            {isExporting && <EvoraLoading message="PDF oluşturuluyor…" detail={`Sayfalar hazırlanıyor · %${exportProgress}`}/>}
+            {confirmClear && <EvoraConfirm title="İrsaliye listesi temizlensin mi?" message={`${rows.length} irsaliye bu listeden kaldırılacak. Firma bilgileri korunacak.`} confirmLabel="Listeyi temizle" danger onCancel={()=>setConfirmClear(false)} onConfirm={()=>{setRows([]);setPage(1);setConfirmClear(false);evoraToast("success","İrsaliye listesi temizlendi.");}}/>}
         </>
     );
 }

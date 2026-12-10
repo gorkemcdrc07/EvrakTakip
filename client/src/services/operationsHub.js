@@ -1,4 +1,5 @@
 import { supabase } from "../supabaseClient";
+import { REMOVED_SCREEN_PATHS } from "../permissions/permissionCatalog";
 import { fetchUserAccess, canAccessScreenFromAccess } from "./permissionService";
 
 export const currentUser = () => ({
@@ -13,6 +14,7 @@ const addDays = (n) => { const d=new Date(); d.setDate(d.getDate()+n); return d.
 export const NOTIFICATION_SOURCES = [
   { key:"hedef_kargo", label:"Hedef Kargo", description:"Geciken ve beklenen teslim bildirimleri", path:"/hedef-kargo" },
   { key:"tahakkuk", label:"Tahakkuk", description:"Yaklaşan ödeme ve tahakkuk kontrolleri", path:"/tahakkuk" },
+  { key:"kargo", label:"Kargo", description:"Kargo bildirimleri", path:"/tum-kargo-bilgileri" },
   { key:"evrak", label:"Evrak", description:"Evrak kaynaklı operasyon bildirimleri", path:"/toplu-evraklar" },
   { key:"ticket", label:"Ticket", description:"Ticket bildirimleri", path:"/ticket-yonetimi" },
   { key:"announcement", label:"Admin Duyuruları", description:"Yönetici tarafından yayınlanan duyurular", path:null },
@@ -55,6 +57,7 @@ const canSeeSourceWithAccess = (access, item) => {
     return canAccessScreenFromAccess(access, ticketPath);
   }
   const path = sourcePathForKey(key);
+  if(item?.action_path && !REMOVED_SCREEN_PATHS.has(item.action_path) && !canAccessScreenFromAccess(access,item.action_path))return false;
   return !path || canAccessScreenFromAccess(access, path);
 };
 
@@ -105,7 +108,8 @@ export async function fetchAvailableNotificationSources() {
 
 export async function logAudit(action, entityType, entityId="", oldData=null, newData=null, screenPath="", metadata=null) {
   const u=currentUser();
-  await supabase.from("app_audit_logs").insert([{username:u.username,display_name:u.name,action,entity_type:entityType,entity_id:String(entityId||""),screen_path:screenPath,old_data:oldData,new_data:newData,metadata}]);
+  const {error:auditError}=await supabase.from("app_audit_logs").insert([{username:u.username,display_name:u.name,action,entity_type:entityType,entity_id:String(entityId||""),screen_path:screenPath,old_data:oldData,new_data:newData,metadata}]);
+  if(!auditError)window.dispatchEvent(new Event("evora:audit-saved"));
   await touchActivity(action);
 }
 export async function touchActivity(action="view", login=false) {
@@ -234,6 +238,8 @@ export async function fetchNotifications() {
   ];
 
   return rawItems
+    .filter(item => !REMOVED_SCREEN_PATHS.has(item.action_path) || ["hedef_kargo", "tahakkuk", "evrak"].includes(sourceKeyFromItem(item)))
+    .map(item => REMOVED_SCREEN_PATHS.has(item.action_path) ? {...item, action_path: sourcePathForKey(sourceKeyFromItem(item)) || null} : item)
     // Boş/işe yaramayan bildirimleri tamamen çıkar.
     .filter(hasNotificationContent)
     // Kullanıcının kendi tercihi kapalıysa gösterme.
@@ -270,9 +276,10 @@ export async function syncAutomaticTasks() {
 async function runAutomaticTaskSync() {
   const u=currentUser(); if(!u.username) return;
   const sevenAgo=addDays(-7), tomorrow=addDays(1);
+  const access=await fetchUserAccess(u.username);
   const [{data:pending,error:pendingError},{data:due,error:dueError}] = await Promise.all([
-    supabase.from("hedef_kargo").select("id,tarih,gonderici,tedarikci,beklenen_teslim_tarihi").is("teslim_tarihi",null).or(`tarih.lte.${sevenAgo},beklenen_teslim_tarihi.lte.${todayKey()}`).limit(250),
-    supabase.from("tahakkuk").select("id,tedarikci_firma,odeme_gunu,durum").eq("odeme_gunu",tomorrow).limit(250)
+    canAccessScreenFromAccess(access,"/hedef-kargo") ? supabase.from("hedef_kargo").select("id,tarih,gonderici,tedarikci,beklenen_teslim_tarihi").is("teslim_tarihi",null).or(`tarih.lte.${sevenAgo},beklenen_teslim_tarihi.lte.${todayKey()}`).limit(250) : Promise.resolve({data:[]}),
+    canAccessScreenFromAccess(access,"/tahakkuk") ? supabase.from("tahakkuk").select("id,tedarikci_firma,odeme_gunu,durum").eq("odeme_gunu",tomorrow).limit(250) : Promise.resolve({data:[]})
   ]);
   if (pendingError || dueError) throw pendingError || dueError;
   const tasks=[];
@@ -296,13 +303,15 @@ export async function claimTask(id) { return updateTask(id,{assigned_to:currentU
 export async function globalSearch(q) {
   const term=String(q||"").trim(); if(term.length<2) return [];
   const safe=`%${term}%`;
+  const access=await fetchUserAccess(currentUser().username);
+  const allowed=(path,query)=>canAccessScreenFromAccess(access,path)?query():Promise.resolve({data:[]});
   const calls=[
-    supabase.from("kargo_bilgileri").select("id,kargo_firmasi,gonderen_firma,irsaliye_no,tarih").or(`kargo_firmasi.ilike.${safe},gonderen_firma.ilike.${safe},irsaliye_no.ilike.${safe}`).limit(20),
-    supabase.from("tahakkuk").select("id,tedarikci_firma,odeme_gunu,durum").ilike("tedarikci_firma",safe).limit(20),
-    supabase.from("lokasyonlar").select("*").ilike("lokasyon",safe).limit(20),
-    supabase.from("projeler").select("*").ilike("proje",safe).limit(20),
-    supabase.from("evrakseferler").select("id,evrakid,seferno,aciklama").or(`seferno.ilike.${safe},aciklama.ilike.${safe}`).limit(20),
-    supabase.from("hedef_kargo").select("id,gonderici,tedarikci,teslim_edilen_kisi,teslim_tarihi").or(`gonderici.ilike.${safe},tedarikci.ilike.${safe},teslim_edilen_kisi.ilike.${safe}`).limit(20)
+    allowed("/tum-kargo-bilgileri",()=>supabase.from("kargo_bilgileri").select("id,kargo_firmasi,gonderen_firma,irsaliye_no,tarih").or(`kargo_firmasi.ilike.${safe},gonderen_firma.ilike.${safe},irsaliye_no.ilike.${safe}`).limit(20)),
+    allowed("/tahakkuk",()=>supabase.from("tahakkuk").select("id,tedarikci_firma,odeme_gunu,durum").ilike("tedarikci_firma",safe).limit(20)),
+    allowed("/lokasyonlar",()=>supabase.from("lokasyonlar").select("*").ilike("lokasyon",safe).limit(20)),
+    allowed("/projeler",()=>supabase.from("projeler").select("*").ilike("proje",safe).limit(20)),
+    allowed("/toplu-evraklar",()=>supabase.from("evrakseferler").select("id,evrakid,seferno,aciklama").or(`seferno.ilike.${safe},aciklama.ilike.${safe}`).limit(20)),
+    allowed("/hedef-kargo",()=>supabase.from("hedef_kargo").select("id,gonderici,tedarikci,teslim_edilen_kisi,teslim_tarihi").or(`gonderici.ilike.${safe},tedarikci.ilike.${safe},teslim_edilen_kisi.ilike.${safe}`).limit(20))
   ];
   const [k,t,l,p,e,h]=await Promise.all(calls);
   const out=[];

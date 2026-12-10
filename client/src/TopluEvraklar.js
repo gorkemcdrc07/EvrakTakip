@@ -1,5 +1,5 @@
 // TopluEvraklar.jsx (Güncel - Modern UI + tema uyumlu HERO + modern butonlar + filtre paneli düzeltildi)
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabaseClient";
 import {
     FiFile,
@@ -15,96 +15,57 @@ import {
     FiMapPin,
     FiActivity,
     FiArrowLeft,
-    FiLayers,
     FiChevronDown,
     FiChevronUp,
     FiTarget,
 } from "react-icons/fi";
 import Layout from "./components/Layout";
+import useTabStore from "./stores/tabStore";
+import {usePermissions} from "./permissions/PermissionContext";
+import { EvoraLoading, evoraToast } from "./EvoraFeedback";
+import EvoraConfirm from "./EvoraConfirm";
+import "./evora-evrak-v31.css";
+import "./evora-evraklar-v33.css";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { useLocation, useNavigate } from "react-router-dom";
 import EditEvrakModal from "./components/EditEvrakModal";
-import ModernSummary from "./components/ModernSummary";
-import { AreaChart, Area, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { AreaChart, Area, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, PieChart, Pie, Cell } from "recharts";
 
 /* ---------- mini ui kit (bu sayfaya özel) ---------- */
 const cx = (...a) => a.filter(Boolean).join(" ");
 
 function Btn({ variant = "primary", size = "md", leftIcon: L, rightIcon: R, className, children, ...props }) {
-    const sizes = { sm: "h-10 px-4 text-xs", md: "h-11 px-5 text-sm", lg: "h-12 px-6 text-sm" };
-    const base =
-        "group/btn relative isolate inline-flex items-center justify-center gap-2 overflow-hidden rounded-xl font-extrabold transition-all duration-300 " +
-        "active:scale-[0.96] disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-500/20";
-    const variants = {
-        primary:
-            "text-white bg-gradient-to-r from-blue-600 to-cyan-500 border border-white/10 shadow-[0_10px_28px_rgba(8,145,178,0.22)] hover:-translate-y-0.5 hover:shadow-[0_16px_36px_rgba(8,145,178,0.30)]",
-        secondary:
-            "text-slate-700 dark:text-slate-100 bg-white dark:bg-white/[0.05] backdrop-blur-xl " +
-            "border border-slate-200 dark:border-white/10 shadow-sm hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-700 hover:shadow-[0_10px_24px_rgba(8,145,178,.12)] dark:hover:border-cyan-500/30 dark:hover:text-cyan-300",
-        ghost:
-            "text-cyan-700 dark:text-cyan-300 bg-transparent border border-transparent hover:bg-cyan-50 dark:hover:bg-cyan-950/20",
-        danger:
-            "text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-500/20 hover:-translate-y-0.5 hover:bg-rose-600 hover:text-white hover:shadow-[0_12px_28px_rgba(244,63,94,.22)]",
-        emerald:
-            "text-white bg-gradient-to-r from-emerald-600 to-teal-500 border border-white/10 shadow-[0_10px_26px_rgba(16,185,129,0.18)] hover:-translate-y-0.5 hover:shadow-[0_16px_34px_rgba(16,185,129,.26)]",
-    };
-    return (
-        <button className={cx(base, sizes[size], variants[variant], className)} {...props}>
-            <span className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 -skew-x-12 bg-white/25 opacity-0 blur-sm transition-all duration-700 group-hover/btn:left-[120%] group-hover/btn:opacity-100" />
-            {L ? <span className="relative z-10 grid h-6 w-6 place-items-center rounded-lg bg-current/10 transition duration-300 group-hover/btn:-rotate-6 group-hover/btn:scale-110"><L className="h-4 w-4" /></span> : null}
-            <span className="relative z-10">{children}</span>
-            {R ? <R className="relative z-10 transition-transform group-hover/btn:translate-x-1" /> : null}
-        </button>
-    );
+    return <button type="button" className={cx('evora-btn', 'ev33-btn', variant==='primary'?'evora-btn--primary':variant==='danger'?'evora-btn--danger':variant==='ghost'?'evora-btn--ghost':'',size==='sm'?'ev33-small':'',className)} {...props}>{L&&<L/>}{children}{R&&<R/>}</button>;
 }
-
-function IconBtn({ title, onClick, children, variant = "secondary", className, ...props }) {
-    const v =
-        variant === "danger"
-            ? "text-white bg-rose-600 hover:bg-rose-700 border border-white/10"
-            : "text-zinc-800 dark:text-zinc-100 bg-white/75 dark:bg-white/[0.05] border border-violet-200/60 dark:border-white/10 hover:bg-violet-50/70 dark:hover:bg-white/[0.08]";
-    return (
-        <button
-            type="button"
-            title={title}
-            onClick={onClick}
-            className={cx(
-                "grid h-10 w-10 place-items-center rounded-2xl transition-all duration-200 active:scale-[0.98] " +
-                "focus:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/20",
-                v,
-                className
-            )}
-            {...props}
-        >
-            {children}
-        </button>
-    );
-}
-
-function Tag({ tone = "neutral", children }) {
-    const tones = {
-        neutral:
-            "bg-white/75 border border-violet-200/60 text-zinc-700 dark:bg-white/[0.05] dark:border-white/10 dark:text-zinc-200",
-        info:
-            "bg-violet-50 border border-violet-200 text-violet-800 dark:bg-white/[0.05] dark:border-white/10 dark:text-violet-200",
-        ok: "bg-emerald-50 border border-emerald-200 text-emerald-800 dark:bg-emerald-900/20 dark:border-emerald-900/30 dark:text-emerald-200",
-        warn: "bg-amber-50 border border-amber-200 text-amber-800 dark:bg-amber-900/20 dark:border-amber-900/30 dark:text-amber-200",
-        danger: "bg-red-50 border border-red-200 text-red-700 dark:bg-red-900/20 dark:border-red-900/30 dark:text-red-200",
-    };
-    return (
-        <span className={cx("inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-extrabold", tones[tone])}>
-            {children}
-        </span>
-    );
-}
-
-function SkeletonRow() {
-    return <div className="h-12 rounded-2xl bg-zinc-200/70 dark:bg-white/[0.06] animate-pulse" />;
+function IconBtn({ title, children, variant, className, ...props }) {
+    return <button type="button" title={title} aria-label={title} className={cx('evora-btn ev33-icon',variant==='danger'?'evora-btn--danger':'',className)} {...props}>{children}</button>;
 }
 
 /* ---------- component ---------- */
-function TopluEvraklar() {
+function TopluEvraklar({tabId}) {
+    const activeTabId = useTabStore(s=>s.activeTabId);
+    const active = !tabId || tabId===activeTabId;
+    const {canUseAction}=usePermissions();
+    const allowed=action=>{if(canUseAction('/toplu-evraklar',action))return true;evoraToast('warning','Bu işlem için yetkiniz yok.');return false;};
+    const [query,setQuery]=useState('');
+    const [page,setPage]=useState(1);
+    const [sizeMode,setSizeMode]=useState('auto');
+    const [fitRows,setFitRows]=useState(8);
+    const tableViewport=useRef(null);
+    const pageSize=sizeMode==='auto'?fitRows:Number(sizeMode);
+    const [loadError,setLoadError]=useState('');
+    const [busy,setBusy]=useState('');
+    const [confirm,setConfirm]=useState(null);
+    const busyRef=useRef(false);
+    const ask=(title,message,confirmLabel,action,danger=false)=>setConfirm({title,message,confirmLabel,action,danger});
+    const run=async(message,action,success)=>{
+        if(busyRef.current)return;
+        busyRef.current=true;setBusy(message);
+        try {await action();if(success)evoraToast('success',success);}
+        catch(e){console.error(e);evoraToast('error', e?.message || 'İşlem tamamlanamadı.');}
+        finally{busyRef.current=false;setBusy('');}
+    };
     const navigate = useNavigate();
     const location = useLocation();
 
@@ -140,18 +101,6 @@ function TopluEvraklar() {
     const [selectedEvrak, setSelectedEvrak] = useState(null);
     const [showEditModal, setShowEditModal] = useState(false);
 
-    // --- KAYDEDİLMEMİŞ DEĞİŞİKLİK KORUMASI ---
-    const [originalEvrak, setOriginalEvrak] = useState(null);
-    const deepClone = (x) => JSON.parse(JSON.stringify(x));
-    const hasUnsavedEdit = useMemo(() => {
-        if (!showEditModal || !selectedEvrak || !originalEvrak) return false;
-        try {
-            return JSON.stringify(selectedEvrak) !== JSON.stringify(originalEvrak);
-        } catch {
-            return true;
-        }
-    }, [showEditModal, selectedEvrak, originalEvrak]);
-
     const [deletingId, setDeletingId] = useState(null);
     const [acikProjeId, setAcikProjeId] = useState(null);
 
@@ -159,48 +108,14 @@ function TopluEvraklar() {
     const [detailEvrak, setDetailEvrak] = useState(null);
     const [showDetailCard, setShowDetailCard] = useState(false);
 
-    const toplamSefer = evraklar.reduce((sum, evrak) => sum + (evrak.sefersayisi || 0), 0);
 
     useEffect(() => {
         fetchVeriler();
     }, []);
 
-    // Modal açılınca orijinali yakala, kapanınca sıfırla
-    useEffect(() => {
-        if (showEditModal && selectedEvrak) setOriginalEvrak(deepClone(selectedEvrak));
-        else setOriginalEvrak(null);
-    }, [showEditModal, selectedEvrak?.id]);
-
-    // Sekme kapanışı / sayfadan ayrılma uyarısı
-    useEffect(() => {
-        const handler = (e) => {
-            if (!hasUnsavedEdit) return;
-            e.preventDefault();
-            e.returnValue = "";
-        };
-        if (hasUnsavedEdit) window.addEventListener("beforeunload", handler);
-        return () => window.removeEventListener("beforeunload", handler);
-    }, [hasUnsavedEdit]);
-
-    // SPA içinde anchor/Link tıklamalarını engelle
-    useEffect(() => {
-        const onAnchorClick = (e) => {
-            if (!hasUnsavedEdit) return;
-            const a = e.target.closest("a");
-            if (!a) return;
-            if (a.origin === window.location.origin && a.target !== "_blank") {
-                const ok = window.confirm("Kaydedilmemiş değişiklikler var. Sayfadan ayrılmak istiyor musunuz?");
-                if (!ok) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                }
-            }
-        };
-        if (hasUnsavedEdit) document.addEventListener("click", onAnchorClick, true);
-        return () => document.removeEventListener("click", onAnchorClick, true);
-    }, [hasUnsavedEdit]);
-
-    const fetchVeriler = async () => {
+    const fetchVeriler = async (feedback=false) => {
+        setLoading(true);setLoadError('');
+        try {
         const { data: evrakData, error } = await supabase
             .from("evraklar")
             .select(
@@ -220,15 +135,13 @@ function TopluEvraklar() {
       `
             );
 
-        if (error) {
-            console.error("❌ Hata:", error);
-            return;
-        }
+        if(error) throw error;
 
         const sortedEvraklar = (evrakData || []).sort((a, b) => new Date(b.tarih) - new Date(a.tarih));
 
-        const { data: lokasyonData } = await supabase.from("lokasyonlar").select("*");
-        const { data: projeData } = await supabase.from("projeler").select("*");
+        const [loc,pro] = await Promise.all([supabase.from("lokasyonlar").select("*"),supabase.from("projeler").select("*")]);
+        if(loc.error||pro.error)throw loc.error||pro.error;
+        const lokasyonData=loc.data,projeData=pro.data;
 
         const lokasyonMap = {};
         lokasyonData?.forEach((l) => (lokasyonMap[l.id] = l.lokasyon));
@@ -239,47 +152,29 @@ function TopluEvraklar() {
         setEvraklar(sortedEvraklar);
         setLokasyonlar(lokasyonMap);
         setProjeler(projeMap);
-        setLoading(false);
+        if(feedback)evoraToast('success','Evrak listesi yenilendi.');
+        return true;
+        } catch(e){console.error(e);setLoadError(e?.message||'Evraklar alınamadı.');evoraToast('error','Evrak listesi alınamadı. Yeniden deneyin.');return false;}
+        finally{setLoading(false);}
     };
 
-    const goHome = () => {
-        if (hasUnsavedEdit) {
-            const ok = window.confirm("Kaydedilmemiş değişiklikler var. Yine de anasayfaya dönülsün mü?");
-            if (!ok) return;
-        }
-        navigate("/Anasayfa");
-    };
-
-    const handleCloseEditModal = () => {
-        if (hasUnsavedEdit) {
-            const ok = window.confirm("Kaydedilmemiş değişiklikler var. Kapatmak istiyor musunuz?");
-            if (!ok) return;
-        }
-        setShowEditModal(false);
-        setSelectedEvrak(null);
-        setOriginalEvrak(null);
-    };
-
-    const handleEvrakSil = async (evrak) => {
-        const onay = window.confirm(`#${evrak.id} numaralı evrağı silmek istediğinize emin misiniz? Bu işlem geri alınamaz.`);
-        if (!onay) return;
-
+    const goHome=()=>{const home=useTabStore.getState();home.openTab({path:'/anasayfa',title:'Anasayfa'});navigate('/app/anasayfa');};
+    const handleCloseEditModal=()=>{if(busyRef.current)return;setShowEditModal(false);setSelectedEvrak(null);};
+    const handleEvrakSil=(evrak)=>{if(!allowed('delete'))return;ask('Evrak silinsin mi?',`#${evrak.id} numaralı evrak ve bağlı proje/sefer kayıtları silinecek. Bu işlem geri alınamaz.`,'Evrakı sil',()=>run('Evrak siliniyor…',async()=>{
+        if(!allowed('delete'))throw Error('Silme yetkiniz yok.');
+        setDeletingId(evrak.id);
         try {
-            setDeletingId(evrak.id);
-
-            await supabase.from("evrakseferler").delete().eq("evrakid", evrak.id);
-            await supabase.from("evrakproje").delete().eq("evrakid", evrak.id);
-            const { error } = await supabase.from("evraklar").delete().eq("id", evrak.id);
-            if (error) throw error;
-
-            setEvraklar((prev) => prev.filter((e) => e.id !== evrak.id));
-        } catch (err) {
-            console.error("Silme hatası:", err);
-            alert("Silme sırasında bir hata oluştu.");
-        } finally {
-            setDeletingId(null);
-        }
-    };
+            // Preserve the existing deletion order; stop immediately on any error.
+            for(const table of ['evrakseferler','evrakproje','evraklar']){
+                const {error,data}=await supabase.from(table).delete().eq(table==='evraklar'?'id':'evrakid',evrak.id).select(table==='evraklar'?'id':'evrakid');
+                if(error)throw error;
+                if(table==='evraklar' && !data?.length)throw Error('Evrak silme yetkisi veya kayıt doğrulanamadı.');
+            }
+            setEvraklar(rows=>rows.filter(r=>r.id!==evrak.id));
+            await fetchVeriler();
+        } catch(e){await fetchVeriler();throw new Error('Silme tam olarak doğrulanamadı; kayıtları kontrol edin. '+(e?.message||''));}
+        finally{setDeletingId(null);}
+    },`#${evrak.id} numaralı evrak silindi.`),true);};
 
     // "Diğer" gibi birden fazla etiketi de açabilmek için:
     const openCardPanel = (arg) => {
@@ -319,6 +214,7 @@ function TopluEvraklar() {
 
     // 🔧 payload opsiyonel
     const handleEvrakGuncelle = async (payload) => {
+        if(busyRef.current||!active||!allowed('edit')||!allowed('save'))return false;
         const evrakObj = payload || selectedEvrak;
         if (!evrakObj) return;
 
@@ -347,12 +243,14 @@ function TopluEvraklar() {
             }
         }
 
+        busyRef.current=true;setBusy('Evrak güncelleniyor…');
         try {
-            const { error: errEvrak } = await supabase
+            const { error: errEvrak, data: updated } = await supabase
                 .from("evraklar")
                 .update({ tarih, lokasyonid, sefersayisi: toplamSeferLocal })
-                .eq("id", evrakId);
+                .eq("id", evrakId).select("id");
             if (errEvrak) throw errEvrak;
+            if(!updated?.length)throw Error('Güncelleme yetkisi veya kayıt doğrulanamadı.');
 
             const { error: errProjDel } = await supabase.from("evrakproje").delete().eq("evrakid", evrakId);
             if (errProjDel) throw errProjDel;
@@ -383,13 +281,15 @@ function TopluEvraklar() {
             }
 
             await fetchVeriler();
-            setOriginalEvrak(evrakObj ? deepClone(evrakObj) : null);
             setShowEditModal(false);
             setSelectedEvrak(null);
+            evoraToast('success','Evrak bilgileri güncellendi.');
+            return true;
         } catch (error) {
             console.error("Evrak güncelleme hatası:", error);
-            alert("Güncelleme sırasında bir hata oluştu.");
-        }
+            evoraToast('error','Güncelleme tamamlanamadı. Bazı alanlar değişmiş olabilir; tekrar kaydetmeden önce kayıtları kontrol edin.');
+            return false;
+        } finally {busyRef.current=false;setBusy('');}
     };
 
     const excelPalette = {
@@ -484,7 +384,10 @@ function TopluEvraklar() {
         );
     };
 
-    const exportToExcel = async () => {
+    const exportToExcel = () => allowed('export') && run('Excel raporu hazırlanıyor…',buildAllExcel,'Excel raporu hazırlandı; indirme başlatıldı.');
+    const exportFilteredExcel = () => allowed('export') && run('Detay Excel hazırlanıyor…',buildFilteredExcel,'Filtrelenmiş Excel raporu hazırlandı; indirme başlatıldı.');
+    const exportEvrakToExcel = evrak => allowed('export') && run('Evrak Excel dosyası hazırlanıyor…',()=>buildSingleExcel(evrak),'Evrak raporu hazırlandı; indirme başlatıldı.');
+    const buildAllExcel = async () => {
         const workbook = new ExcelJS.Workbook();
         workbook.creator = "Odak Lojistik - Evrak Takip Sistemi";
         workbook.created = new Date();
@@ -588,7 +491,7 @@ function TopluEvraklar() {
         await saveExcelWorkbook(workbook, `Evrak_Ozet_Raporu_${new Date().toISOString().slice(0, 10)}.xlsx`);
     };
 
-    const exportFilteredExcel = async () => {
+    const buildFilteredExcel = async () => {
         const allAciklamalar = new Set();
         filteredEvraklar.forEach((evrak) => {
             evrak.evrakseferler?.forEach((s) => s.aciklama?.trim() && allAciklamalar.add(s.aciklama.trim()));
@@ -644,7 +547,7 @@ function TopluEvraklar() {
         await saveExcelWorkbook(workbook, `Detay_Evrak_Analizi_${new Date().toISOString().slice(0, 10)}.xlsx`);
     };
 
-    const exportEvrakToExcel = async (evrak) => {
+    const buildSingleExcel = async (evrak) => {
         const workbook = new ExcelJS.Workbook();
         workbook.creator = "Odak Lojistik - Evrak Takip Sistemi";
         const ws = workbook.addWorksheet("Evrak Detayı", { properties: { tabColor: { argb: excelPalette.cyan } } });
@@ -727,6 +630,7 @@ function TopluEvraklar() {
             aciklama: aiAciklama,
             seferno: aiSefer,
         };
+        setQuery('');
         setFilters(next);
         setDraft(next);
         setShowFilters(true);
@@ -769,9 +673,37 @@ function TopluEvraklar() {
                 )
             : true;
 
-        return tarihMatch && lokasyonMatch && projeMatch && aciklamaMatch && seferNoMatch;
+        const q=query.trim().toLocaleLowerCase('tr-TR');
+        const searchable=[evrak.id,evrak.tarih,lokasyonlar[evrak.lokasyonid],...(evrak.evrakproje||[]).map(p=>projeler[p.projeid]),...(evrak.evrakseferler||[]).flatMap(v=>[v.seferno,v.aciklama])];
+        return tarihMatch && lokasyonMatch && projeMatch && aciklamaMatch && seferNoMatch && (!q||searchable.some(v=>String(v??'').toLocaleLowerCase('tr-TR').includes(q)));
     });
 
+    // Measure the real table viewport, not a guessed window height. Only the table scrolls.
+    useEffect(()=>{
+        if(!active)return;
+        const node=tableViewport.current;
+        if(!node)return;
+        const fit=()=>{
+            if(!node.clientHeight)return;
+            const header=node.querySelector('thead')?.getBoundingClientRect().height||38;
+            const row=node.querySelector('tbody tr[id]')?.getBoundingClientRect().height||44;
+            const next=Math.max(1,Math.min(100,Math.floor((node.clientHeight-header-1)/Math.max(1,row))));
+            setFitRows(prev=>prev===next?prev:next);
+        };
+        const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(fit):null;
+        observer?.observe(node);
+        const header=node.querySelector('thead');if(header)observer?.observe(header);
+        const row=node.querySelector('tbody tr[id]');if(row)observer?.observe(row);
+        window.addEventListener('resize',fit);
+        fit();
+        return()=>{observer?.disconnect();window.removeEventListener('resize',fit);};
+    },[active,filteredEvraklar.length,page,sizeMode]);
+    const pageCount=Math.max(1,Math.ceil(filteredEvraklar.length/pageSize));
+    const currentPage=Math.min(page,pageCount);
+    const visibleRows=filteredEvraklar.slice((currentPage-1)*pageSize,currentPage*pageSize);
+    useEffect(()=>{setPage(1);},[filters,query,pageSize]);
+    useEffect(()=>{if(tableViewport.current)tableViewport.current.scrollTop=0;},[currentPage,pageSize,filters,query]);
+    useEffect(()=>{if(!highlightedEvrakId)return;const i=filteredEvraklar.findIndex(e=>String(e.id)===String(highlightedEvrakId));if(i<0)return;setPage(Math.floor(i/pageSize)+1);const timer=setTimeout(()=>document.getElementById(`evrak-row-${highlightedEvrakId}`)?.scrollIntoView({block:'center',behavior:'smooth'}),200);return()=>clearTimeout(timer);},[highlightedEvrakId,pageSize,filters,query]);
     const filteredAciklamaVerileri = () => {
         const counts = {};
         filteredEvraklar.forEach((evrak) => {
@@ -783,7 +715,10 @@ function TopluEvraklar() {
         return Object.entries(counts).map(([name, value]) => ({ name, value }));
     };
 
-    const filteredToplamSefer = filteredEvraklar.reduce((sum, evrak) => sum + (evrak.sefersayisi || 0), 0);
+    const chartColors=['#3286df','#19b7c3','#25a781','#dfa849','#8b80d7','#e17c91','#6399ae','#a0a9bd'];
+    const distribution=filteredAciklamaVerileri().sort((a,b)=>b.value-a.value).map((d,i)=>({...d,color:chartColors[i%chartColors.length]}));
+    const detailTotal=distribution.reduce((sum,d)=>sum+d.value,0);
+    const filteredToplamSefer = filteredEvraklar.reduce((sum, evrak) => sum + Number(evrak.sefersayisi || 0), 0);
 
     const visiblePanelRows = useMemo(() => {
         const query = panelSearch.trim().toLocaleLowerCase("tr-TR");
@@ -867,285 +802,55 @@ function TopluEvraklar() {
         setShowDetailCard(true);
     };
 
-    // ✅ modern table skeleton
-    const TableSkeleton = () => (
-        <div className="rounded-3xl border border-violet-200/60 dark:border-white/10 bg-white/70 dark:bg-white/[0.05] p-5 shadow-sm backdrop-blur-xl">
-            <div className="h-6 w-52 rounded bg-zinc-200/70 dark:bg-white/[0.06] animate-pulse mb-4" />
-            <div className="space-y-3">{[...Array(8)].map((_, i) => <SkeletonRow key={i} />)}</div>
-        </div>
-    );
-
+    const clearFilters=()=>{setFilters(initialFilterState);setDraft(initialFilterState);setQuery('');setPage(1);};
+    const fmt=n=>Number(n||0).toLocaleString('tr-TR');
     return (
-        <>
-            {showEditModal && selectedEvrak && (
-                <EditEvrakModal
-                    value={selectedEvrak}
-                    lokasyonlar={lokasyonlar}
-                    projeler={projeler}
-                    onClose={handleCloseEditModal}
-                    onSave={handleEvrakGuncelle}
-                />
-            )}
-
-            <Layout>
-                {/* Modern arkaplan (light'ta panelin siyah kalması düzeltildi -> artık hero tema duyarlı) */}
-                <div
-                    className="min-h-screen bg-[#f5f7fa] text-slate-950 transition-colors duration-300 dark:bg-[#080e18] dark:text-slate-50
-            [background-image:radial-gradient(900px_circle_at_10%_0%,rgba(6,182,212,0.08),transparent_45%),radial-gradient(800px_circle_at_90%_20%,rgba(37,99,235,0.06),transparent_48%)]
-            dark:[background-image:radial-gradient(900px_circle_at_10%_0%,rgba(6,182,212,0.10),transparent_45%),radial-gradient(800px_circle_at_90%_20%,rgba(37,99,235,0.10),transparent_48%)]"
-                >
-                    <div className="w-full px-4 py-6 sm:px-6 lg:px-8">
-                        <div className="mb-6 flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
-                            <div className="flex items-center gap-4">
-                                <button type="button" onClick={goHome} className="group/back grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition-all duration-300 hover:-translate-x-1 hover:border-cyan-300 hover:bg-cyan-50 hover:text-cyan-700 dark:border-white/10 dark:bg-[#111927] dark:text-slate-300 dark:hover:border-cyan-500/30 dark:hover:bg-cyan-950/20 dark:hover:text-cyan-300" title="Anasayfaya dön">
-                                    <FiArrowLeft className="h-5 w-5 transition-transform group-hover/back:-translate-x-0.5" />
-                                </button>
-                                <div>
-                                    <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-[.16em] text-cyan-600 dark:text-cyan-400"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan-500" /> Evrak operasyon merkezi</div>
-                                    <h1 className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">Tüm Evraklar</h1>
-                                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Kayıtları izle, karşılaştır, filtrele ve raporla.</p>
-                                </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2">
-
-                                        <Btn
-                                            variant="primary"
-                                            size="md"
-                                            leftIcon={FiFilter}
-                                            onClick={() => {
-                                                setDraft(filters);
-                                                setShowFilters(true);
-                                            }}
-                                        >
-                                            Filtre
-                                        </Btn>
-
-                                        {hasActiveFilters && (
-                                            <Btn variant="secondary" size="md" leftIcon={FiX} onClick={() => setFilters(initialFilterState)} title="Filtreleri temizle">
-                                                Temizle
-                                            </Btn>
-                                        )}
-
-                                        <Btn
-                                            variant="emerald"
-                                            size="md"
-                                            leftIcon={FiDownload}
-                                            rightIcon={FiChevronRight}
-                                            onClick={exportToExcel}
-                                            className="min-w-[156px] ring-1 ring-emerald-300/20"
-                                            title="Tüm evrak ve sefer kayıtlarını modern Excel raporu olarak indir"
-                                        >
-                                            <span className="flex flex-col items-start leading-tight">
-                                                <span>Excel Raporu</span>
-                                                <span className="text-[10px] font-semibold text-white/70">Tüm kayıtlar</span>
-                                            </span>
-                                        </Btn>
-
-                                        <Btn
-                                            variant="primary"
-                                            size="md"
-                                            leftIcon={FiLayers}
-                                            rightIcon={FiChevronRight}
-                                            onClick={exportFilteredExcel}
-                                            className="min-w-[166px] ring-1 ring-cyan-300/20"
-                                            title="Filtrelenmiş kayıtları açıklama kırılımlarıyla detaylı analiz olarak indir"
-                                        >
-                                            <span className="flex flex-col items-start leading-tight">
-                                                <span>Detay Excel</span>
-                                                <span className="text-[10px] font-semibold text-white/70">Analiz görünümü</span>
-                                            </span>
-                                        </Btn>
-                            </div>
+        <Layout>
+            <div className="evora-workspace ev33 ev34">
+                {active && (loading||busy) && <EvoraLoading message={busy||'Evraklar yükleniyor…'} detail="Evrak ve sefer bilgileri işleniyor."/>}
+                {active && confirm && <EvoraConfirm {...confirm} onCancel={()=>setConfirm(null)} onConfirm={()=>{const action=confirm.action;setConfirm(null);action();}}/>}
+                {showEditModal && selectedEvrak && <EditEvrakModal value={selectedEvrak} lokasyonlar={lokasyonlar} projeler={projeler} onClose={handleCloseEditModal} onSave={handleEvrakGuncelle} saving={!!busy} active={active}/>}
+                <header className="evora-page-head">
+                    <div><div className="evora-eyebrow">EVORA / EVRAK OPERASYONLARI</div><h1>Tüm Evraklar</h1><p>Evrakları, projeleri ve sefer kayıtlarını tek yerden yönetin.</p></div>
+                    <div className="evora-actions"><Btn variant="ghost" leftIcon={FiArrowLeft} onClick={goHome}>Genel bakış</Btn><Btn variant="secondary" onClick={()=>fetchVeriler(true)} disabled={loading||!!busy}>Yenile</Btn><Btn variant="primary" leftIcon={FiDownload} onClick={exportToExcel} disabled={loading||!!busy||!!loadError||!evraklar.length}>Tüm kayıtlar Excel</Btn></div>
+                </header>
+                <div className="ev33-metrics">
+                    {[['Evrak kaydı',filteredEvraklar.length,FiFile],['Toplam sefer',filteredToplamSefer,FiActivity],['Aktif lokasyon',activeLocationCount,FiMapPin],['Kayıt başına sefer',averageTrip,FiTrendingUp]].map(([label,value,Icon])=><div key={label}><Icon/><span>{label}<strong>{fmt(value)}</strong></span></div>)}
+                </div>
+                {loadError&&<div className="ev33-error" role="alert">Evrak listesi alınamadı. {loadError} <Btn variant="secondary" onClick={()=>fetchVeriler(true)}>Tekrar dene</Btn></div>}
+                <section className="ev34-analysis" aria-label="Evrak analizleri">
+                    <section className="ev34-chart ev34-trend">
+                        <header><div><h2><FiTrendingUp/> Günlük hareket</h2><p>Son 10 kayıt günü</p></div><div className="ev34-keys"><span><i style={{background:'#3286df'}}/>Sefer</span><span><i style={{background:'#19b7c3'}}/>Evrak</span></div></header>
+                        <div className="ev34-trend-body">{dailyTrendData.length?<ResponsiveContainer width="100%" height="100%"><AreaChart data={dailyTrendData} margin={{top:8,right:3,left:0,bottom:0}}><defs><linearGradient id={`ev34area-${tabId||'default'}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3286df" stopOpacity={.23}/><stop offset="100%" stopColor="#3286df" stopOpacity={.015}/></linearGradient></defs><CartesianGrid vertical={false} stroke="var(--ev-line)" strokeDasharray="3 4"/><XAxis dataKey="label" tick={{fontSize:11,fill:'var(--ev-muted)'}} axisLine={false} tickLine={false} minTickGap={10}/><YAxis yAxisId="sefer" width={44} tick={{fontSize:11,fill:'var(--ev-muted)'}} axisLine={false} tickLine={false} allowDecimals={false} tickCount={4}/><YAxis yAxisId="evrak" orientation="right" width={30} tick={{fontSize:11,fill:'var(--ev-muted)'}} axisLine={false} tickLine={false} allowDecimals={false} tickCount={4}/><Tooltip contentStyle={{background:'var(--ev-surface)',border:'1px solid var(--ev-line)',borderRadius:8,color:'var(--ev-text)'}} labelStyle={{color:'var(--ev-text)'}}/><Area yAxisId="sefer" type="monotone" dataKey="sefer" name="Sefer" stroke="#3286df" strokeWidth={2.4} fill={`url(#ev34area-${tabId||'default'})`} isAnimationActive={false}/><Area yAxisId="evrak" type="monotone" dataKey="evrak" name="Evrak" stroke="#19b7c3" strokeWidth={2} fill="none" isAnimationActive={false}/></AreaChart></ResponsiveContainer>:<div className="ev34-chart-empty">Görüntülenecek kayıt yok.</div>}</div>
+                    </section>
+                    <section className="ev34-chart ev34-distribution">
+                        <header><div><h2><FiTarget/> Açıklama dağılımı</h2><p>Sefer detayları · Bir açıklamaya tıklayarak inceleyin</p></div><span className="ev34-chart-count">{distribution.length} kategori</span></header>
+                        <div className="ev34-dist-body">
+                            <div className="ev34-donut">{detailTotal>0&&<ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={distribution} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius="66%" outerRadius="95%" paddingAngle={distribution.length>1?1:0} stroke="none" onClick={d=>openCardPanel(d.name)} isAnimationActive={false} style={{cursor:'pointer'}}>{distribution.map(d=><Cell key={d.name} fill={d.color}/>)}</Pie><Tooltip formatter={v=>[fmt(v),'Detay']} contentStyle={{background:'var(--ev-surface)',border:'1px solid var(--ev-line)',borderRadius:8,color:'var(--ev-text)'}}/></PieChart></ResponsiveContainer>}<div className="ev34-donut-label"><strong>{fmt(detailTotal)}</strong><span>Detay satırı</span></div></div>
+                            <div className="ev34-legend" aria-label="Açıklama kategorileri">{distribution.map(d=><button key={d.name} type="button" onClick={()=>openCardPanel(d.name)} title={d.name}><i style={{background:d.color}}/><span>{d.name}</span><strong>{fmt(d.value)}</strong><small>%{(d.value/detailTotal*100).toLocaleString('tr-TR',{maximumFractionDigits:1})}</small></button>)}{!detailTotal&&<p>Detay kaydı yok.</p>}</div>
                         </div>
-
-                        {hasActiveFilters && <div className="mb-4 flex flex-wrap gap-2"><Tag tone="warn"><FiFilter /> Filtre aktif</Tag><Tag tone="neutral">Tarih: {filters.startDate || "—"} <FiChevronRight /> {filters.endDate || "—"}</Tag></div>}
-
-                        <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                            {[
-                                { label: "Evrak Kaydı", value: filteredEvraklar.length, sub: "Görüntülenen kayıt", icon: FiFile, color: "from-blue-600 to-cyan-400" },
-                                { label: "Toplam Sefer", value: filteredToplamSefer, sub: `Genel toplam ${toplamSefer}`, icon: FiActivity, color: "from-cyan-500 to-teal-400" },
-                                { label: "Aktif Lokasyon", value: activeLocationCount, sub: "Operasyon noktası", icon: FiMapPin, color: "from-violet-600 to-blue-500" },
-                                { label: "Kayıt Başına", value: averageTrip, sub: "Ortalama sefer", icon: FiTrendingUp, color: "from-emerald-600 to-teal-400" },
-                            ].map(({ label, value, sub, icon: Icon, color }) => (
-                                <div key={label} className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_32px_rgba(15,23,42,.055)] transition duration-300 hover:-translate-y-1 hover:border-cyan-300/70 hover:shadow-[0_18px_42px_rgba(8,145,178,.10)] dark:border-white/[0.08] dark:bg-[#111927] dark:hover:border-cyan-500/25">
-                                    <div className={`absolute -right-8 -top-8 h-24 w-24 rounded-full bg-gradient-to-br ${color} opacity-[0.08] blur-xl transition group-hover:scale-125`} />
-                                    <div className="flex items-start justify-between"><div><p className="text-xs font-bold text-slate-500 dark:text-slate-400">{label}</p><p className="mt-2 text-3xl font-black tracking-tight">{Number(value).toLocaleString("tr-TR")}</p><p className="mt-1 text-xs text-slate-400">{sub}</p></div><div className={`grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br ${color} text-white shadow-lg transition duration-300 group-hover:rotate-6 group-hover:scale-110`}><Icon /></div></div>
-                                </div>
-                            ))}
-                        </div>
-
-                        {!showFilters && (
-                            <div className="mb-6 grid gap-5 2xl:grid-cols-[1.35fr_.65fr]">
-                                <ModernSummary className="!border-slate-200/80 !bg-white dark:!border-white/[0.08] dark:!bg-[#111927]" title="Açıklama Dağılımı" data={filteredAciklamaVerileri()} total={filteredToplamSefer} onCardClick={openCardPanel} />
-                                <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_32px_rgba(15,23,42,.055)] dark:border-white/[0.08] dark:bg-[#111927]">
-                                    <div className="flex items-start justify-between"><div><h3 className="flex items-center gap-2 font-extrabold"><FiTrendingUp className="text-cyan-500" /> Günlük Hareket</h3><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Son 10 operasyon günü</p></div><Tag tone="info">Evrak + Sefer</Tag></div>
-                                    <div className="mt-5 h-[300px]">
-                                        <ResponsiveContainer width="100%" height="100%"><AreaChart data={dailyTrendData} margin={{ top: 8, right: 8, left: -22, bottom: 0 }}><defs><linearGradient id="evrakArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#06b6d4" stopOpacity={0.35}/><stop offset="100%" stopColor="#06b6d4" stopOpacity={0.02}/></linearGradient><linearGradient id="seferArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2563eb" stopOpacity={0.25}/><stop offset="100%" stopColor="#2563eb" stopOpacity={0.01}/></linearGradient></defs><CartesianGrid strokeDasharray="4 4" stroke="#94a3b8" opacity={0.16}/><XAxis dataKey="label" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false}/><YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false}/><Tooltip contentStyle={{ borderRadius: 14, border: "1px solid rgba(148,163,184,.2)", boxShadow: "0 12px 30px rgba(15,23,42,.12)" }}/><Area type="monotone" dataKey="sefer" name="Sefer" stroke="#2563eb" strokeWidth={2.5} fill="url(#seferArea)"/><Area type="monotone" dataKey="evrak" name="Evrak" stroke="#06b6d4" strokeWidth={2.5} fill="url(#evrakArea)"/></AreaChart></ResponsiveContainer>
-                                    </div>
-                                </section>
-                            </div>
-                        )}
-
-                        {/* Tablo */}
-                        {loading ? (
-                            <TableSkeleton />
-                        ) : (
-                            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_12px_38px_rgba(15,23,42,.06)] dark:border-white/[0.08] dark:bg-[#111927]">
-                                <div className="overflow-auto">
-                                    <table className="w-full min-w-[1180px] border-collapse">
-                                        <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur dark:bg-[#0c1522]/95">
-                                            <tr className="text-left text-[11px] font-black uppercase tracking-[.08em] text-slate-500 dark:text-slate-400">
-                                                <th className="px-4 py-3 border-b border-violet-200/60 dark:border-white/10">#</th>
-                                                <th className="px-4 py-3 border-b border-violet-200/60 dark:border-white/10">Tarih</th>
-                                                <th className="px-4 py-3 border-b border-violet-200/60 dark:border-white/10">Lokasyon</th>
-                                                <th className="px-4 py-3 border-b border-violet-200/60 dark:border-white/10">Projeler</th>
-                                                <th className="px-4 py-3 border-b border-violet-200/60 dark:border-white/10">Toplam</th>
-                                                <th className="px-4 py-3 border-b border-violet-200/60 dark:border-white/10 text-center">Detay</th>
-                                                <th className="px-4 py-3 border-b border-violet-200/60 dark:border-white/10 text-center">Düzenle</th>
-                                                <th className="px-4 py-3 border-b border-violet-200/60 dark:border-white/10 text-center">Excel</th>
-                                                <th className="px-4 py-3 border-b border-violet-200/60 dark:border-white/10 text-center">Sil</th>
-                                            </tr>
-                                        </thead>
-
-                                        <tbody>
-                                            {filteredEvraklar.map((evrak, index) => {
-                                                const isProjelerVisible = acikProjeId === evrak.id;
-
-                                                return (
-                                                    <tr
-                                                        id={`evrak-row-${evrak.id}`}
-                                                        key={evrak.id}
-                                                        className={cx(
-                                                            "group/row scroll-mt-28 bg-white transition-all duration-700 hover:bg-cyan-50/45 dark:bg-transparent dark:hover:bg-cyan-950/10",
-                                                            highlightedEvrakId === evrak.id && "relative z-[1] !bg-cyan-100/90 shadow-[inset_4px_0_0_#06b6d4,0_0_35px_rgba(6,182,212,.28)] dark:!bg-cyan-950/35"
-                                                        )}
-                                                    >
-                                                        <td className="px-4 py-3 border-b border-violet-200/50 dark:border-white/10 font-extrabold text-center">
-                                                            {index + 1}
-                                                        </td>
-
-                                                        <td className="px-4 py-3 border-b border-violet-200/50 dark:border-white/10">
-                                                            {new Date(evrak.tarih).toLocaleDateString("tr-TR")}
-                                                        </td>
-
-                                                        <td className="px-4 py-3 border-b border-violet-200/50 dark:border-white/10">
-                                                            {lokasyonlar[evrak.lokasyonid]}
-                                                        </td>
-
-                                                        <td className="px-4 py-3 border-b border-violet-200/50 dark:border-white/10 align-top">
-                                                            <Btn
-                                                                variant="secondary"
-                                                                size="sm"
-                                                                leftIcon={FiLayers}
-                                                                rightIcon={isProjelerVisible ? FiChevronUp : FiChevronDown}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    setAcikProjeId(isProjelerVisible ? null : evrak.id);
-                                                                }}
-                                                            >
-                                                                {isProjelerVisible ? "Projeleri Kapat" : `${evrak.evrakproje?.length || 0} Proje`}
-                                                            </Btn>
-
-                                                            {isProjelerVisible && (
-                                                                <ul className="mt-2 grid min-w-[250px] gap-2 rounded-xl border border-cyan-200/70 bg-gradient-to-br from-white to-cyan-50/60 p-3 shadow-[0_12px_30px_rgba(8,145,178,.10)] dark:border-cyan-500/20 dark:from-[#101a29] dark:to-cyan-950/15">
-                                                                    {evrak.evrakproje?.map((p, idx) => (
-                                                                        <li key={idx} className="flex items-center justify-between gap-4 rounded-lg border border-slate-200/70 bg-white/80 px-3 py-2 text-xs dark:border-white/[0.07] dark:bg-white/[0.04]">
-                                                                            <span className="truncate font-extrabold">{projeler[p.projeid]}</span>
-                                                                            <span className="shrink-0 rounded-full bg-cyan-100 px-2 py-0.5 font-black text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300">{p.sefersayisi} sefer</span>
-                                                                        </li>
-                                                                    ))}
-                                                                    {(!evrak.evrakproje || !evrak.evrakproje.length) && (
-                                                                        <li className="text-sm opacity-70">Proje kaydı yok.</li>
-                                                                    )}
-                                                                </ul>
-                                                            )}
-                                                        </td>
-
-                                                        <td className="px-4 py-3 border-b border-violet-200/50 dark:border-white/10">
-                                                            <span className="inline-flex items-center rounded-full bg-emerald-50 text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-200 px-3 py-1 text-xs font-extrabold border border-emerald-200 dark:border-emerald-900/30">
-                                                                {evrak.sefersayisi}
-                                                            </span>
-                                                        </td>
-
-                                                        <td className="px-4 py-3 border-b border-violet-200/50 dark:border-white/10 text-center">
-                                                            <Btn
-                                                                variant="primary"
-                                                                size="sm"
-                                                                leftIcon={FiEye}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    openDetail(evrak);
-                                                                }}
-                                                            >
-                                                                Detay
-                                                            </Btn>
-                                                        </td>
-
-                                                        <td className="px-4 py-3 border-b border-violet-200/50 dark:border-white/10 text-center">
-                                                            <Btn
-                                                                variant="secondary"
-                                                                size="sm"
-                                                                leftIcon={FiEdit2}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    setSelectedEvrak(evrak);
-                                                                    setShowEditModal(true);
-                                                                }}
-                                                            >
-                                                                Düzenle
-                                                            </Btn>
-                                                        </td>
-
-                                                        <td className="px-4 py-3 border-b border-violet-200/50 dark:border-white/10 text-center">
-                                                            <Btn
-                                                                variant="emerald"
-                                                                size="sm"
-                                                                leftIcon={FiDownload}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    exportEvrakToExcel(evrak);
-                                                                }}
-                                                            >
-                                                                Excel Detay
-                                                            </Btn>
-                                                        </td>
-
-                                                        <td className="px-4 py-3 border-b border-violet-200/50 dark:border-white/10 text-center">
-                                                            <Btn
-                                                                variant="danger"
-                                                                size="sm"
-                                                                leftIcon={FiTrash2}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    handleEvrakSil(evrak);
-                                                                }}
-                                                                disabled={deletingId === evrak.id}
-                                                            >
-                                                                {deletingId === evrak.id ? "Siliniyor…" : "Sil"}
-                                                            </Btn>
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })}
-
-                                            {filteredEvraklar.length === 0 && (
-                                                <tr>
-                                                    <td colSpan={9} className="px-6 py-10 text-center text-sm text-zinc-600 dark:text-zinc-300">
-                                                        Kayıt bulunamadı. Filtreleri gevşetmeyi deneyin.
-                                                    </td>
-                                                </tr>
-                                            )}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        )}
+                    </section>
+                </section>
+                <section className="ev33-table-area" aria-label="Evrak listesi">
+                    <div className="ev33-toolbar">
+                        <div className="ev33-search"><FiSearch/><input aria-label="Evrak ara" placeholder="Evrak no, sefer, proje, lokasyon veya açıklama ara…" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<IconBtn title="Aramayı temizle" onClick={()=>setQuery('')}><FiX/></IconBtn>}</div>
+                        <div className="evora-actions"><Btn variant="secondary" leftIcon={FiFilter} onClick={()=>{setDraft(filters);setShowFilters(true);}}>Filtreler{hasActiveFilters?' •':''}</Btn>{(hasActiveFilters||query)&&<Btn variant="ghost" leftIcon={FiX} onClick={clearFilters}>Temizle</Btn>}<Btn variant="secondary" leftIcon={FiDownload} onClick={exportFilteredExcel} disabled={loading||!!busy||!!loadError||!filteredEvraklar.length}>Detay Excel</Btn></div>
                     </div>
-
+                    {hasActiveFilters&&<div className="ev33-filter-summary">Aktif filtreler · {filters.startDate||'Başlangıç'} – {filters.endDate||'Bitiş'}{filters.lokasyon.length>0&&` · ${filters.lokasyon.length} lokasyon`}{filters.proje.length>0&&` · ${filters.proje.length} proje`}{filters.aciklama&&` · ${filters.aciklama}`}{filters.seferno&&` · Sefer: ${filters.seferno}`}</div>}
+                    <div className="ev33-table-scroll" ref={tableViewport}><table className="ev33-table"><thead><tr><th>Evrak no</th><th>Tarih</th><th>Lokasyon</th><th>Projeler</th><th className="ev33-num">Toplam sefer</th><th className="ev33-num">Detay satırı</th><th className="ev33-action-heading">İşlemler</th></tr></thead><tbody>
+                    {visibleRows.map(evrak=>{const expanded=acikProjeId===evrak.id;return <React.Fragment key={evrak.id}>
+                        <tr id={`evrak-row-${evrak.id}`} className={highlightedEvrakId===evrak.id?'ev33-highlight':''}>
+                            <td><button type="button" className="ev33-link" onClick={()=>openDetail(evrak)}>#{evrak.id}</button></td><td>{new Date(evrak.tarih).toLocaleDateString('tr-TR')}</td><td className="ev33-location">{lokasyonlar[evrak.lokasyonid]||'—'}</td><td><button type="button" className="ev33-expand" aria-expanded={expanded} onClick={()=>setAcikProjeId(expanded?null:evrak.id)}>{evrak.evrakproje?.length||0} proje {expanded?<FiChevronUp/>:<FiChevronDown/>}</button></td><td className="ev33-num ev33-total">{fmt(evrak.sefersayisi)}</td><td className="ev33-num">{fmt(evrak.evrakseferler?.length)}</td><td><div className="ev33-row-actions"><Btn variant="ghost" size="sm" leftIcon={FiEye} onClick={()=>openDetail(evrak)}>Detay</Btn><IconBtn title="Düzenle" onClick={()=>{if(!allowed('edit'))return;setSelectedEvrak(evrak);setShowEditModal(true);}} disabled={!!busy}><FiEdit2/></IconBtn><IconBtn title="Excel indir" onClick={()=>exportEvrakToExcel(evrak)} disabled={!!busy}><FiDownload/></IconBtn><IconBtn title="Sil" variant="danger" onClick={()=>handleEvrakSil(evrak)} disabled={!!busy||deletingId===evrak.id}><FiTrash2/></IconBtn></div></td>
+                        </tr>
+                        {expanded&&<tr className="ev33-expanded"><td colSpan={7}><div className="ev33-projects">{(evrak.evrakproje||[]).map((p,i)=><div key={i}><span>{projeler[p.projeid]||'Bilinmeyen proje'}</span><strong>{fmt(p.sefersayisi)} sefer</strong></div>)}{!evrak.evrakproje?.length&&<p>Proje kaydı yok.</p>}</div></td></tr>}
+                    </React.Fragment>;})}
+                    {!visibleRows.length&&!loading&&<tr><td colSpan={7}><div className="ev33-empty"><FiSearch/><strong>{loadError?'Veriler alınamadı':'Evrak bulunamadı'}</strong><span>{loadError?'Yukarıdaki yenileme düğmesini kullanın.':'Aramayı veya filtreleri değiştirin.'}</span>{!loadError&&(query||hasActiveFilters)&&<Btn variant="secondary" onClick={clearFilters}>Filtreleri temizle</Btn>}</div></td></tr>}
+                    </tbody></table></div>
+                    <footer className="ev33-pagination"><span>{filteredEvraklar.length?((currentPage-1)*pageSize+1):0}–{Math.min(currentPage*pageSize,filteredEvraklar.length)} / {fmt(filteredEvraklar.length)} kayıt</span><div><IconBtn title="Önceki sayfa" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)}><FiArrowLeft/></IconBtn><span>{currentPage} / {pageCount}</span><IconBtn title="Sonraki sayfa" disabled={currentPage>=pageCount} onClick={()=>setPage(currentPage+1)}><FiChevronRight/></IconBtn></div><label>Sayfa başına <select aria-label="Sayfa başına kayıt" value={sizeMode} onChange={e=>setSizeMode(e.target.value)}><option value="auto">Otomatik ({fitRows})</option>{[25,50,100].map(n=><option key={n} value={String(n)}>{n}</option>)}</select></label></footer>
+                </section>
                     {/* SOL FİLTRE PANELİ (✅ light tema artık siyah değil) */}
                     {showFilters && (
-                        <div className="fixed inset-x-0 bottom-0 top-[68px] z-[10020]">
+                        <div className="ev33-drawer fixed inset-x-0 bottom-0 top-[68px] z-[10020]">
                             <div className="absolute inset-0 bg-slate-950/55 backdrop-blur-[3px]" onClick={() => setShowFilters(false)} />
 
                             <div className="absolute left-0 top-0 flex h-full w-full max-w-[460px] flex-col overflow-hidden border-r border-slate-200 bg-white text-slate-900 shadow-[24px_0_70px_rgba(2,8,23,.28)] dark:border-white/10 dark:bg-[#0d1624] dark:text-slate-100"
@@ -1310,8 +1015,10 @@ function TopluEvraklar() {
                                         variant="primary"
                                         size="lg"
                                         onClick={() => {
+                                            if(draft.startDate&&draft.endDate&&draft.startDate>draft.endDate){evoraToast('warning','Başlangıç tarihi bitiş tarihinden sonra olamaz.');return;}
                                             setFilters(draft);
                                             setShowFilters(false);
+                                            evoraToast('info','Filtreler uygulandı.');
                                         }}
                                         leftIcon={FiFilter}
                                         className="flex-1"
@@ -1330,7 +1037,7 @@ function TopluEvraklar() {
 
                     {/* ✅ DETAY CARD */}
                     {showDetailCard && detailEvrak && (
-                        <div className="fixed inset-x-0 bottom-0 top-[68px] z-[10020]">
+                        <div className="ev33-drawer fixed inset-x-0 bottom-0 top-[68px] z-[10020]">
                             <div className="absolute inset-0 bg-slate-950/55 backdrop-blur-[3px]" onClick={() => setShowDetailCard(false)} />
                             <div className="absolute right-0 top-0 h-full w-full max-w-[760px] overflow-y-auto border-l border-slate-200 bg-white p-6 text-slate-900 shadow-[-24px_0_70px_rgba(2,8,23,.28)] dark:border-white/10 dark:bg-[#0d1624] dark:text-slate-100"
                             >
@@ -1438,7 +1145,7 @@ function TopluEvraklar() {
 
                     {/* 👉 Sağdan kayan PANEL */}
                     {panelOpen && (
-                        <div className="fixed inset-x-0 bottom-0 top-[68px] z-[10020]">
+                        <div className="ev33-drawer fixed inset-x-0 bottom-0 top-[68px] z-[10020]">
                             <div className="absolute inset-0 bg-slate-950/55 backdrop-blur-[3px]" onClick={() => setPanelOpen(false)} />
                             <div
                                 className="absolute right-0 top-0 h-full w-full overflow-y-auto border-l border-slate-200 bg-white p-5 text-slate-900 shadow-[-24px_0_70px_rgba(2,8,23,.28)] sm:w-[720px] dark:border-white/10 dark:bg-[#0d1624] dark:text-slate-100"
@@ -1503,9 +1210,8 @@ function TopluEvraklar() {
                             </div>
                         </div>
                     )}
-                </div>
-            </Layout>
-        </>
+            </div>
+        </Layout>
     );
 }
 

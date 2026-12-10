@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronRight, FileSearch, Loader2, MapPin, Send, Sparkles, X } from "lucide-react";
+import { ChevronRight, FileSearch, Loader2, Send, Sparkles, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../supabaseClient";
 import useTabStore from "../stores/tabStore";
@@ -288,7 +288,7 @@ export default function EvrakTakipAssistant(){
   const searchCargo=async(term)=>{ const s=String(term).replace(/[,%()]/g," ").trim(); const {data,error}=await supabase.from("kargo_bilgileri").select("*").or(`gonderi_numarasi.ilike.%${s}%,irsaliye_no.ilike.%${s}%,odak_evrak_no.ilike.%${s}%,kargo_firmasi.ilike.%${s}%,gonderen_firma.ilike.%${s}%`).order("tarih",{ascending:false}).limit(10); if(error)throw error; return data||[]; };
 
   const screenCommand=(q)=>{ const aliases=[
-    ["tüm evrak","/toplu-evraklar"],["toplu evrak","/toplu-evraklar"],["tüm kargo","/tum-kargo-bilgileri"],["hedef kargo","/hedef-kargo"],["evrak ekle","/evrak-ekle"],["kargo bilgisi ekle","/kargo-bilgisi-ekle"],["tutanak","/tutanak"],["rapor merkezi","/rapor-merkezi"],["evrak rapor","/evrak-raporlari"],["tahakkuk takip","/tahakkuk-takip"],["tahakkuk","/tahakkuk"],["müşteri evrak","/musteri-evraki"],["lokasyon","/lokasyonlar"],["proje","/projeler"],["görev","/gorev-merkezi"],["takvim","/operasyon-takvimi"],["anasayfa","/anasayfa"]
+    ["tüm evrak","/toplu-evraklar"],["toplu evrak","/toplu-evraklar"],["tüm kargo","/tum-kargo-bilgileri"],["hedef kargo","/hedef-kargo"],["evrak ekle","/evrak-ekle"],["kargo bilgisi ekle","/kargo-bilgisi-ekle"],["tutanak","/tutanak"],["evrak rapor","/evrak-raporlari"],["tahakkuk takip","/tahakkuk-takip"],["tahakkuk","/tahakkuk"],["müşteri evrak","/musteri-evraki"],["lokasyon","/lokasyonlar"],["proje","/projeler"],["anasayfa","/anasayfa"]
   ]; return aliases.find(([a])=>q.includes(a)); };
 
   const answer=async(raw)=>{
@@ -301,7 +301,7 @@ export default function EvrakTakipAssistant(){
     if(/son 7 gün.*evrak|son 7 günü.*evrak/.test(q)){ const rows=await searchDocs({start:daysAgo(6),end:today()}); return bot(`Son 7 günde ${rows.length} evrak ve ${rows.reduce((a,x)=>a+(Number(x.sefersayisi)||0),0)} sefer var.`,{docs:docCards(rows,meta),action:{label:"Son 7 günü Tüm Evraklar'da aç",path:"/toplu-evraklar",params:{aiStartDate:daysAgo(6),aiEndDate:today()}}}); }
     if(/toplam kaç sefer/.test(q)){ const rows=await searchDocs(); return bot(`Tüm Evraklar'da toplam ${rows.reduce((a,x)=>a+(Number(x.sefersayisi)||0),0)} sefer bulunuyor.`,{action:{label:"Tüm Evraklar'ı aç",path:"/toplu-evraklar"}}); }
 
-    const trip=raw.match(/(?:sefer(?:\s*no|\s*numarası)?\s*[:#-]?\s*)([A-Za-z0-9._\/-]{2,})/i);
+    const trip=raw.match(/(?:sefer(?:\s*no|\s*numarası)?\s*[:#-]?\s*)([A-Za-z0-9._/-]{2,})/i);
     if(trip){ const val=trip[1], rows=await searchDocs({sefer:val}); return bot(rows.length?`“${val}” için ${rows.length} evrak buldum.`:`“${val}” sefer numarasıyla evrak bulamadım.`,{docs:docCards(rows,meta),action:rows.length?{label:"Tüm Evraklar'da doğru satıra git",path:"/toplu-evraklar",params:{aiSefer:val,aiEvrakId:rows[0].id}}:null,chips:["Lokasyona göre evrak bul","Projeye göre evrak bul"]}); }
     const evid=raw.match(/(?:evrak\s*(?:no|numarası|#)?\s*[:#-]?\s*)(\d+)/i); if(evid){ const rows=await searchDocs({id:evid[1]}); return bot(rows.length?`Evrak #${evid[1]} bulundu.`:`Evrak #${evid[1]} bulunamadı.`,{docs:docCards(rows,meta),action:rows.length?{label:"Tüm Evraklar'da aç",path:"/toplu-evraklar",params:{aiEvrakId:rows[0].id}}:null}); }
 
@@ -309,7 +309,7 @@ export default function EvrakTakipAssistant(){
     const proj=meta.proj.find(x=>q.includes(low(x.proje))); if(proj){ const rows=await searchDocs({projIds:[String(proj.id)]}); return bot(`${proj.proje} projesinde ${rows.length} evrak buldum.`,{docs:docCards(rows,meta),action:{label:`${proj.proje} filtresini uygula`,path:"/toplu-evraklar",params:{aiProje:[String(proj.id)]}}}); }
     const desc=raw.match(/(?:açıklama(?:sı)?|aciklama)\s*[:#-]?\s*["']?(.{2,})["']?$/i); if(desc){ const val=desc[1].trim(),rows=await searchDocs({desc:val}); return bot(`Açıklamasında “${val}” geçen ${rows.length} evrak buldum.`,{docs:docCards(rows,meta),action:{label:"Açıklama filtresini uygula",path:"/toplu-evraklar",params:{aiAciklama:val}}}); }
 
-    if(/irsaliye|gönderi|odak|kargo|firma/.test(q)){ const terms=raw.match(/[A-Za-z0-9ÇĞİÖŞÜçğıöşü._\/-]{3,}/g)||[]; const stop=new Set(["irsaliye","gönderi","gonderi","numarası","numarasi","odak","evrak","kargo","firma","firması","firmasi","gönderen","gonderen","ara","bul","göster","goster"]); const term=[...terms].reverse().find(x=>!stop.has(low(x))); if(term){ const rows=await searchCargo(term); return bot(rows.length?`“${term}” için ${rows.length} kargo kaydı buldum.`:`“${term}” için kargo kaydı bulamadım.`,{cargo:rows,action:rows.length?{label:"Tüm Kargo Bilgileri'ni aç",path:"/tum-kargo-bilgileri"}:null,chips:["Sefer no ile evrak bul","Bugünkü evrakları göster"]}); } }
+    if(/irsaliye|gönderi|odak|kargo|firma/.test(q)){ const terms=raw.match(/[A-Za-z0-9ÇĞİÖŞÜçğıöşü._/-]{3,}/g)||[]; const stop=new Set(["irsaliye","gönderi","gonderi","numarası","numarasi","odak","evrak","kargo","firma","firması","firmasi","gönderen","gonderen","ara","bul","göster","goster"]); const term=[...terms].reverse().find(x=>!stop.has(low(x))); if(term){ const rows=await searchCargo(term); return bot(rows.length?`“${term}” için ${rows.length} kargo kaydı buldum.`:`“${term}” için kargo kaydı bulamadım.`,{cargo:rows,action:rows.length?{label:"Tüm Kargo Bilgileri'ni aç",path:"/tum-kargo-bilgileri"}:null,chips:["Sefer no ile evrak bul","Bugünkü evrakları göster"]}); } }
 
     // Serbest arama: kullanıcı sadece "Eskişehir", "12345" veya bir açıklama yazsa bile tüm evrak alanlarını sırayla dener.
     const bare = raw.trim();

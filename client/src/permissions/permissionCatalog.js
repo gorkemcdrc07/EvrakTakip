@@ -22,10 +22,9 @@ export const SCREEN_GROUPS = [
             { path: "/evrak-ekle", title: "Evrak Ekle" },
             { path: "/toplu-evraklar", title: "Tüm Evraklar" },
             { path: "/tahakkuk", title: "Tahakkuk" },
+            { path: "/tahakkuk-takip", title: "Tahakkuk Takip" },
             { path: "/lokasyonlar", title: "Lokasyonlar" },
             { path: "/projeler", title: "Projeler" },
-            { path: "/gorev-merkezi", title: "İş / Görev Merkezi" },
-            { path: "/operasyon-takvimi", title: "Operasyon Takvimi" },
         ],
     },
     {
@@ -61,7 +60,6 @@ export const SCREEN_GROUPS = [
             { path: "/ticket-yonetimi", title: "Ticket Yönetimi" },
             { path: "/yonetim-paneli", title: "Yönetim Paneli" },
             { path: "/audit-log", title: "Aktivite / Audit Log" },
-            { path: "/rapor-merkezi", title: "Otomatik Rapor Merkezi" },
         ],
     },
 ];
@@ -90,41 +88,40 @@ export const createAllActionPermissions = (value = true) =>
         ALL_SCREENS.map((screen) => [screen.path, blankActionSet(value)])
     );
 
-export const getLegacyScreenPermissions = (username) => {
-    const userKey = normalizeUsername(username);
-    if (isAdminUsername(userKey)) return createAllScreenPermissions(true);
-
-    const isManager = ["yaren", "ozge", "mehmet", "rabia"].includes(userKey);
-    const isRefika = userKey === "refika";
-    const canSeeTahakkuk = ["aleynagncl", "cagla123", "didem", "canan", "merve"].includes(userKey);
-
-    const result = createAllScreenPermissions(false);
-    result["/anasayfa"] = true;
-    result["/tahakkuk"] = canSeeTahakkuk;
-    result["/kargo-bilgisi-ekle"] = isRefika;
-    result["/tum-kargo-bilgileri"] = isManager || isRefika;
-    result["/musteri-evraki"] = ["ozge", "yaren", "rabia"].includes(userKey);
-
-    ALL_SCREENS.forEach((screen) => {
-        if (ADMIN_ONLY_PATHS.has(screen.path)) return;
-        if (!["/anasayfa", "/tahakkuk", "/kargo-bilgisi-ekle", "/tum-kargo-bilgileri", "/musteri-evraki"].includes(screen.path)) {
-            result[screen.path] = isManager;
-        }
-    });
-
-    return result;
+// Existing login usernames (not display names). Only the existing admin account is administrator.
+export const ROLE_LABELS = { admin:"ADMİN", evrak_takip:"EVRAK TAKİP", tahakkuk_takip:"TAHAKKUK TAKİP", kargo_takip:"KARGO TAKİP", user:"ROL ATANMAMIŞ" };
+export const ROLE_ROSTER = Object.freeze({admin:"admin",yaren:"evrak_takip",ozge:"evrak_takip",rabia:"evrak_takip",aleynagncl:"tahakkuk_takip",canan:"tahakkuk_takip",cagla123:"tahakkuk_takip",didem:"tahakkuk_takip",merve:"tahakkuk_takip",refika:"kargo_takip"});
+export const resolveRole=(username,storedRole)=>{
+    const key=normalizeUsername(username);
+    if(Object.prototype.hasOwnProperty.call(ROLE_ROSTER,key))return ROLE_ROSTER[key];
+    return ["evrak_takip","tahakkuk_takip","kargo_takip"].includes(storedRole)?storedRole:"user";
 };
-
-export const createDefaultAccessForUser = (username) => {
-    const screens = getLegacyScreenPermissions(username);
-    const actions = createAllActionPermissions(false);
-
-    Object.entries(screens).forEach(([path, visible]) => {
-        if (visible) actions[path] = blankActionSet(true);
-    });
-
-    return { screens, actions };
+const shared=["/anasayfa","/ExcelDonusum","/jpg-to-pdf","/pdf-sikistirma"];
+const rolePaths={evrak_takip:[...shared,"/evrak-ekle","/toplu-evraklar","/lokasyonlar","/projeler","/evrak-raporlari","/raporlar","/tutanak","/toplu-tutanak","/musteri-evraki","/tum-kargo-bilgileri","/hedef-kargo"],tahakkuk_takip:["/tahakkuk","/tahakkuk-takip"],kargo_takip:["/anasayfa","/kargo-bilgisi-ekle","/tum-kargo-bilgileri"],user:["/anasayfa"]};
+export const createRoleAccess=(role)=>{
+    const screens=createAllScreenPermissions(false),actions=createAllActionPermissions(false);
+    for(const path of (role==="admin"?ALL_SCREENS.map(x=>x.path):rolePaths[role]||rolePaths.user)){
+        screens[path]=true;actions[path]=blankActionSet(true);
+    }
+    if(role==="evrak_takip") for(const path of ["/tum-kargo-bilgileri","/hedef-kargo"]) actions[path]=blankActionSet(false);
+    return {screens,actions};
 };
+export const createDefaultAccessForUser=(username)=>createRoleAccess(resolveRole(username));
+export const getLegacyScreenPermissions=(username)=>createDefaultAccessForUser(username).screens;
+// A saved user's permissions may narrow the role, never expand it.
+export function effectiveRoleAccess(username,row){
+    const role=resolveRole(username,row?.role), defaults=createRoleAccess(role);
+    if(role==="admin" || !row || row.role!==role) return {...defaults,role};
+    const screens={...defaults.screens},actions=createAllActionPermissions(false);
+    const updated=row.screen_permissions?.__evora_role_policy===2;
+    for(const path of Object.keys(screens)){
+        // Existing personal restrictions remain; the two newly assigned cargo views are enabled on legacy rows.
+        const newCargoView=role==="evrak_takip" && ["/tum-kargo-bilgileri","/hedef-kargo"].includes(path) && !updated;
+        screens[path]=defaults.screens[path] && (newCargoView || path==="/anasayfa" || row.screen_permissions?.[path]===true);
+        for(const a of ACTION_DEFINITIONS) actions[path][a.key]=screens[path]&&defaults.actions[path][a.key]&&row.action_permissions?.[path]?.[a.key]===true;
+    }
+    return {screens,actions,role};
+}
 
 const textOf = (element) => {
     const iconClass = element?.querySelector?.("svg")?.getAttribute?.("class") || "";
@@ -152,3 +149,5 @@ export const detectActionFromElement = (element) => {
 
     return null;
 };
+
+export const REMOVED_SCREEN_PATHS = new Set(["/gorev-merkezi", "/operasyon-takvimi", "/rapor-merkezi"]);

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { ShieldAlert, X } from "lucide-react";
+import { useEffect } from "react";
+import { evoraToast } from "../EvoraFeedback";
 import { useLocation } from "react-router-dom";
 import { detectActionFromElement } from "../permissions/permissionCatalog";
 import { usePermissions } from "../permissions/PermissionContext";
@@ -7,15 +7,12 @@ import { usePermissions } from "../permissions/PermissionContext";
 export default function PermissionActionGuard() {
     const location = useLocation();
     const { canUseAction } = usePermissions();
-    const [denied, setDenied] = useState(null);
 
     useEffect(() => {
         const path = location.pathname.replace(/^\/app/, "") || "/anasayfa";
 
-        const deny = (action) => {
-            setDenied(action);
-            window.clearTimeout(window.__permissionToastTimer);
-            window.__permissionToastTimer = window.setTimeout(() => setDenied(null), 3200);
+        const deny = () => {
+            evoraToast("warning", "Bu işlem yönetici tarafından kısıtlanmış. Yetki gerekiyorsa yöneticinizle iletişime geçin.", "Bu işlem için yetkiniz yok");
         };
 
         const onClickCapture = (event) => {
@@ -59,18 +56,5 @@ export default function PermissionActionGuard() {
         };
     }, [location.pathname, canUseAction]);
 
-    if (!denied) return null;
-
-    return (
-        <div className="fixed right-5 top-20 z-[20000] w-[min(390px,calc(100vw-32px))] rounded-2xl border border-amber-200 bg-white p-4 shadow-2xl dark:border-amber-500/20 dark:bg-[#111927]">
-            <div className="flex items-start gap-3">
-                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300"><ShieldAlert size={19} /></div>
-                <div className="min-w-0 flex-1">
-                    <div className="text-sm font-black text-slate-900 dark:text-white">Bu işlem için yetkiniz yok</div>
-                    <div className="mt-1 text-xs font-medium leading-5 text-slate-500 dark:text-slate-400">Bu buton/işlem admin tarafından kapatılmış. Yetki gerekiyorsa yöneticinizle iletişime geçin.</div>
-                </div>
-                <button onClick={() => setDenied(null)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5"><X size={15} /></button>
-            </div>
-        </div>
-    );
+    return null;
 }

@@ -1,0 +1,18 @@
+import {periods} from './EvoraRewardModel.mjs';
+import {roleMissions} from './EvoraMissionModel.mjs';
+import {careerEnabled} from './EvoraCareerScope.mjs';
+export const CHARMS=Object.freeze([
+ {id:'dawn',name:'Şafak Yıldızı',color:'#e9a958',kind:'daily',shape:'sun'},
+ {id:'wave',name:'Okyanus İzi',color:'#4bb9d5',kind:'daily',shape:'wave'},
+ {id:'leaf',name:'Zümrüt Yaprak',color:'#47b794',kind:'daily',shape:'leaf'},
+ {id:'orbit',name:'Kozmik Yörünge',color:'#aa8eea',kind:'weekly',shape:'orbit'},
+ {id:'crown',name:'Altın Zirve',color:'#d9a44d',kind:'weekly',shape:'crown'},
+ {id:'crystal',name:'Kristal Muhafız',color:'#72bddb',kind:'weekly',shape:'crystal'}]);
+const prefix=key=>key+':chest:v67:';
+const validScope=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s);
+export function charmFor(key,kind,scope){const pool=CHARMS.filter(c=>c.kind===kind);if(!pool.length||!validScope(scope))return null;let h=2166136261;for(const c of `${key}|${kind}|${scope}`)h=Math.imul(h^c.charCodeAt(0),16777619)>>>0;return pool[h%pool.length];}
+function parseClaim(raw,key){try{const r=JSON.parse(raw);if(!r||!validScope(r.scope)||!['daily','weekly'].includes(r.kind)||!Number.isFinite(Date.parse(r.at)))return null;const charm=charmFor(key,r.kind,r.scope);if(!charm||r.charm!==charm.id)return null;return {kind:r.kind,scope:r.scope,at:r.at,charm:r.charm};}catch{return null}}
+export function chestState(storage,key){try{const claims=[];for(let i=0;i<storage.length;i++){const k=storage.key(i);if(!k?.startsWith(prefix(key))||k===prefix(key)+'active')continue;const r=parseClaim(storage.getItem(k),key);if(r&&k===prefix(key)+r.kind+':'+r.scope)claims.push(r);}claims.sort((a,b)=>b.at.localeCompare(a.at));const owned=[...new Set(claims.map(r=>r.charm))],selected=storage.getItem(prefix(key)+'active');return {claims,owned,active:owned.includes(selected)?selected:null,error:''};}catch{return {claims:[],owned:[],active:null,error:'Cihazdaki sandık koleksiyonu okunamadı.'};}}
+export function chestOffers({stats,role,username,claims=[],error,loading,now=new Date()}){if(!careerEnabled(role,username))return [];const p=periods(now);const current=!!stats&&stats.day===p.day&&stats.periods?.week===p.week&&!error&&!loading&&stats.goalPlan?.source!=='error';const goals=roleMissions(stats,role);return ['daily','weekly'].map(kind=>{const g=goals.find(m=>m.id===kind),scope=kind==='daily'?p.day:p.week,claim=claims.find(r=>r.kind===kind&&r.scope===scope);const target=g?.target||0,count=current?g?.count||0:0;return {kind,scope,target,count,claim,ready:current&&!claim&&target>0&&count>=target,stale:!current};});}
+export function claimChest(storage,key,args,kind,scope){const state=chestState(storage,key);if(state.error)throw Error(state.error);const offer=chestOffers({...args,claims:state.claims}).find(o=>o.kind===kind&&o.scope===scope);if(!offer)throw Error('Sandık dönemi değişti. Yenile ve tekrar dene.');if(offer.claim)return {claim:offer.claim,newClaim:false};if(!offer.ready)throw Error('Güncel hedef tamamlanmadan sandık açılamaz.');const charm=charmFor(key,kind,scope),r={kind,scope,charm:charm.id,at:(args.now||new Date()).toISOString()},k=prefix(key)+kind+':'+scope;storage.setItem(k,JSON.stringify(r));if(!parseClaim(storage.getItem(k),key))throw Error('Ödül cihazda saklanamadı.');return {claim:r,newClaim:true};}
+export function equipCharm(storage,key,id){const s=chestState(storage,key);if(s.error)throw Error(s.error);if(id!==null&&!s.owned.includes(id))throw Error('Bu rozet henüz koleksiyonunda değil.');if(id===null)storage.removeItem(prefix(key)+'active');else storage.setItem(prefix(key)+'active',id);return chestState(storage,key);}

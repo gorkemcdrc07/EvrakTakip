@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import api from './apiClient';
 import DatePicker from 'react-datepicker';
 import { tr } from 'date-fns/locale';
 import {
     Search, Loader2, Calendar as CalendarIcon, ArrowRight,
-    Download, FileCheck2, CheckCircle2, ShieldCheck, Building2, Database, Sparkles
+    Download, FileCheck2, CheckCircle2, Building2
 } from 'lucide-react';
 import 'react-datepicker/dist/react-datepicker.css';
 import './TopluTutanak.css';
+import './evora-documents.css';
+import {EvoraLoading,evoraToast} from './EvoraFeedback';
 
 import { useNavigate } from "react-router-dom";
 // ✅ Supabase client
@@ -97,6 +99,10 @@ const TopluTutanak = () => {
     const [creatingPdf, setCreatingPdf] = useState(false);  // ✅ PDF ZIP
     const [selectedIds, setSelectedIds] = useState([]);
     const [hata, setHata] = useState(null);
+    const [page,setPage] = useState(1);
+    const [pageSize,setPageSize] = useState(6);
+    const tableRef=useRef(null);
+    useEffect(()=>{const el=tableRef.current;if(!el)return;const resize=()=>{if(el.clientHeight>0)setPageSize(Math.max(1,Math.floor((el.clientHeight-100)/88)))};resize();const ro=typeof ResizeObserver==='undefined'?null:new ResizeObserver(resize);ro?.observe(el);window.addEventListener('resize',resize);return()=>{ro?.disconnect();window.removeEventListener('resize',resize)}},[]);
 
     // ✅ Tablo sütun filtreleri
     const [tableFilters, setTableFilters] = useState({
@@ -109,6 +115,7 @@ const TopluTutanak = () => {
     });
 
     const updateTableFilter = (key, value) => {
+        setPage(1);
         setTableFilters((prev) => ({
             ...prev,
             [key]: value,
@@ -116,6 +123,7 @@ const TopluTutanak = () => {
     };
 
     const clearTableFilters = () => {
+        setPage(1);
         setTableFilters({
             tedarikci: '',
             musteri: '',
@@ -147,6 +155,8 @@ const TopluTutanak = () => {
 
     // ✅ İstenen şartlar + chunk istekleri
     const fetchData = async () => {
+        if (!startDate || !endDate || startDate > endDate) {evoraToast('warning','Geçerli bir tarih aralığı seçin.');return;}
+        if (loading || vknLoading || creating || creatingPdf) return;
         setLoading(true);
         setHata(null);
         setSelectedIds([]);
@@ -199,9 +209,11 @@ const TopluTutanak = () => {
                 });
 
             setVeriler(filtered);
+            evoraToast("success", `${filtered.length} sefer listelendi.`);
         } catch (e) {
             console.error(e);
             setHata('Veri alınamadı. Lütfen tekrar deneyin.');
+            evoraToast('error','Veri alınamadı. Lütfen tekrar deneyin.');
         } finally {
             setLoading(false);
         }
@@ -263,9 +275,11 @@ const TopluTutanak = () => {
             setFirmaEslesmeleri(map);
             setVknFound(Object.keys(map).length);
             setVknProgress(100);
+            evoraToast("success", `${Object.keys(map).length} firma eşleştirildi.`);
         } catch (e) {
             console.error(e);
             setVknHata('Firma bilgileri çekilemedi. Lütfen tekrar deneyin.');
+            evoraToast('error','Firma bilgileri çekilemedi.');
         } finally {
             setTimeout(() => setVknLoading(false), 450);
         }
@@ -510,9 +524,10 @@ const TopluTutanak = () => {
 
             const zipContent = await zip.generateAsync({ type: "blob" });
             saveAs(zipContent, `Tutanaklar_${Date.now()}.zip`);
+            evoraToast("success", `${selectedRows.length} sefer için Word arşivi oluşturuldu.`);
         } catch (error) {
             console.error(error);
-            alert("Hata oluştu.");
+            evoraToast("error", "Word arşivi oluşturulamadı.");
         } finally {
             setCreating(false);
         }
@@ -541,21 +556,23 @@ const TopluTutanak = () => {
 
             const zipContent = await zip.generateAsync({ type: "blob" });
             saveAs(zipContent, `Tutanaklar_PDF_${Date.now()}.zip`);
+            evoraToast("success", `${selectedRows.length} sefer için PDF arşivi oluşturuldu.`);
         } catch (e) {
             console.error(e);
-            alert("PDF oluşturulurken hata oluştu.");
+            evoraToast("error", "PDF oluşturulurken hata oluştu.");
         } finally {
             setCreatingPdf(false);
         }
     };
 
     const handleExcelExport = () => {
+      try {
         const rows = (selectedIds.length > 0
             ? veriler.filter(v => selectedIds.includes(v.TMSDespatchId))
             : filteredVeriler
         );
 
-        if (!rows.length) return;
+        if (!rows.length) {evoraToast("warning","Aktarılacak kayıt yok.");return;}
 
         const getFirma = (supplierTitle) => {
             const key = U(supplierTitle);
@@ -612,6 +629,8 @@ const TopluTutanak = () => {
         )}_${rows.length}_satir.xlsx`;
 
         XLSX.writeFile(wb, fileName);
+        evoraToast("success", `${rows.length} satırlık Excel oluşturuldu.`);
+      } catch(error) {console.error(error);evoraToast("error","Excel çıktısı oluşturulamadı.");}
     };
 
 
@@ -643,6 +662,10 @@ const TopluTutanak = () => {
         );
     });
 
+    const pages=Math.max(1,Math.ceil(filteredVeriler.length/pageSize));
+    const currentPage=Math.min(page,pages);
+    const pageStart=(currentPage-1)*pageSize;
+    const pageRows=filteredVeriler.slice(pageStart,pageStart+pageSize);
     const hasActiveTableFilter = Object.values(tableFilters).some((value) => value.trim() !== '');
     const selectedFilteredIds = filteredVeriler.map((item) => item.TMSDespatchId);
     const isAllFilteredSelected = filteredVeriler.length > 0 && selectedFilteredIds.every((id) => selectedIds.includes(id));
@@ -659,36 +682,16 @@ const TopluTutanak = () => {
     };
 
     return (
-        <div className="tt-screen">
-            <div className="tt-bg" />
+        <div className="tt-screen ev45-bulk">
+
 
             <div className="tt-wrap">
-                <header className="tt-topbar">
-                    <div className="tt-brand">
-                        <div className="tt-brand-icon">
-                            <ShieldCheck size={22} />
-                        </div>
-                        <div>
-                            <span className="tt-brand-name">Odak Lojistik</span>
-                            <span className="tt-brand-sub">Belge Yönetim Paneli</span>
-                        </div>
-                    </div>
-
-                    <nav className="tt-nav">
-                        <span className="tt-nav-item tt-nav-active">Toplu Tutanak</span>
-                        <span className="tt-nav-divider" />
-                        <button type="button" className="tt-back-btn" onClick={() => navigate('/anasayfa')}>
-                            <ArrowRight className="tt-back-icon" size={16} />
-                            Ana Sayfa
-                        </button>
-                    </nav>
-                </header>
-
                 <div className="tt-page-title">
                     <div className="tt-page-title-text">
-                        <h1>Toplu Tutanak Oluştur</h1>
+                        <span className="evora-eyebrow">EVORA / BELGE YÖNETİMİ</span><h1>Toplu Tutanak</h1>
                         <p>TMS üzerinden tarih aralığına göre seferleri çekin, firma bilgilerini eşleştirin ve toplu Word/PDF çıktısı alın.</p>
                     </div>
+                    <button type="button" className="evora-btn" onClick={()=>navigate('/anasayfa')}>Ana sayfa</button>
                     <div className={`tt-status-pill ${loading || creating || creatingPdf || vknLoading ? 'tt-status-pill--busy' : ''}`}>
                         <span className="tt-status-dot" />
                         {loading || creating || creatingPdf || vknLoading ? 'İşlemde' : 'Hazır'}
@@ -741,7 +744,7 @@ const TopluTutanak = () => {
                                 </label>
                             </div>
 
-                            <button type="button" className="tt-primary-btn" onClick={fetchData} disabled={loading}>
+                            <button type="button" className="tt-primary-btn" onClick={fetchData} disabled={loading || vknLoading || creating || creatingPdf}>
                                 {loading ? <Loader2 className="tt-spin" size={18} /> : <Search size={18} />}
                                 Sorgula
                             </button>
@@ -763,7 +766,7 @@ const TopluTutanak = () => {
                             </div>
 
                             <div className="tt-export-grid">
-                                <button type="button" className={`tt-export-btn tt-export-vkn ${vknLoading ? 'tt-export-vkn--loading' : ''}`} onClick={handleVknGetir} disabled={vknLoading || veriler.length === 0}>
+                                <button type="button" className={`tt-export-btn tt-export-vkn ${vknLoading ? 'tt-export-vkn--loading' : ''}`} onClick={handleVknGetir} disabled={loading || vknLoading || creating || creatingPdf || veriler.length === 0}>
                                     <div className="tt-export-icon tt-vkn-button-icon">
                                         {vknLoading ? <Building2 className="tt-vkn-pulse-icon" size={18} /> : <Building2 size={18} />}
                                         {vknLoading && <span className="tt-vkn-button-ring" />}
@@ -775,7 +778,7 @@ const TopluTutanak = () => {
                                     {vknLoading && <span className="tt-mini-progress"><i style={{ width: `${vknProgress}%` }} /></span>}
                                 </button>
 
-                                <button type="button" className="tt-export-btn tt-export-excel" onClick={handleExcelExport} disabled={veriler.length === 0}>
+                                <button type="button" className="tt-export-btn tt-export-excel" onClick={handleExcelExport} disabled={loading || vknLoading || creating || creatingPdf || veriler.length === 0}>
                                     <div className="tt-export-icon"><Download size={18} /></div>
                                     <div>
                                         <strong>Excel</strong>
@@ -783,7 +786,7 @@ const TopluTutanak = () => {
                                     </div>
                                 </button>
 
-                                <button type="button" className="tt-export-btn tt-export-word" onClick={handleBulkDownload} disabled={selectedIds.length === 0 || creating || creatingPdf}>
+                                <button type="button" className="tt-export-btn tt-export-word" onClick={handleBulkDownload} disabled={loading || vknLoading || selectedIds.length === 0 || creating || creatingPdf}>
                                     <div className="tt-export-icon">
                                         {creating ? <Loader2 className="tt-spin" size={18} /> : <FileCheck2 size={18} />}
                                     </div>
@@ -793,7 +796,7 @@ const TopluTutanak = () => {
                                     </div>
                                 </button>
 
-                                <button type="button" className="tt-export-btn tt-export-pdf" onClick={handleBulkPdfDownload} disabled={selectedIds.length === 0 || creatingPdf || creating}>
+                                <button type="button" className="tt-export-btn tt-export-pdf" onClick={handleBulkPdfDownload} disabled={loading || vknLoading || selectedIds.length === 0 || creatingPdf || creating}>
                                     <div className="tt-export-icon">
                                         {creatingPdf ? <Loader2 className="tt-spin" size={18} /> : <FileCheck2 size={18} />}
                                     </div>
@@ -832,58 +835,6 @@ const TopluTutanak = () => {
                         {hata && <div className="tt-alert tt-alert-error">{hata}</div>}
                         {vknHata && <div className="tt-alert tt-alert-warn">{vknHata}</div>}
 
-                        {loading && (
-                            <section className="tt-loading-panel" aria-live="polite">
-                                <div className="tt-loading-orbit">
-                                    <div className="tt-loading-icon"><FileCheck2 size={22} /></div>
-                                    <span className="tt-orbit-dot tt-orbit-dot-a" />
-                                    <span className="tt-orbit-dot tt-orbit-dot-b" />
-                                </div>
-                                <div className="tt-loading-copy">
-                                    <strong>Seferler hazırlanıyor</strong>
-                                    <span>TMS kayıtları okunuyor, filtreler uygulanıyor ve tutanak listesi oluşturuluyor.</span>
-                                </div>
-                                <div className="tt-loading-lines" aria-hidden="true">
-                                    <span /><span /><span />
-                                </div>
-                            </section>
-                        )}
-
-                        {vknLoading && (
-                            <section className="tt-vkn-loader" aria-live="polite">
-                                <div className="tt-vkn-visual" aria-hidden="true">
-                                    <div className="tt-vkn-core">
-                                        <Building2 size={23} />
-                                        <span className="tt-vkn-core-glow" />
-                                    </div>
-                                    <div className="tt-vkn-node tt-vkn-node--left"><Database size={15} /></div>
-                                    <div className="tt-vkn-node tt-vkn-node--right"><ShieldCheck size={15} /></div>
-                                    <span className="tt-vkn-beam tt-vkn-beam--left" />
-                                    <span className="tt-vkn-beam tt-vkn-beam--right" />
-                                    <span className="tt-vkn-particle tt-vkn-particle--1" />
-                                    <span className="tt-vkn-particle tt-vkn-particle--2" />
-                                    <span className="tt-vkn-particle tt-vkn-particle--3" />
-                                </div>
-
-                                <div className="tt-vkn-loader-body">
-                                    <div className="tt-vkn-loader-top">
-                                        <div>
-                                            <span className="tt-vkn-kicker"><Sparkles size={12} /> Akıllı firma eşleştirme</span>
-                                            <strong>VKN ve firma bilgileri hazırlanıyor</strong>
-                                            <p>{vknProgress < 20 ? 'Benzersiz tedarikçiler hazırlanıyor…' : vknProgress < 88 ? 'Supabase firma kayıtlarıyla eşleştiriliyor…' : 'VKN, TC, kod, telefon ve IBAN alanları tabloya işleniyor…'}</p>
-                                        </div>
-                                        <div className="tt-vkn-percent">%{vknProgress}</div>
-                                    </div>
-                                    <div className="tt-vkn-track"><span style={{ width: `${vknProgress}%` }} /></div>
-                                    <div className="tt-vkn-stats">
-                                        <span><b>{vknTotal}</b> firma taranıyor</span>
-                                        <span><b>{vknFound}</b> eşleşme bulundu</span>
-                                        <span className="tt-vkn-live"><i /> Canlı işlem</span>
-                                    </div>
-                                </div>
-                            </section>
-                        )}
-
                         <section className="tt-card tt-table-card">
                             <div className="tt-table-header">
                                 <div>
@@ -908,12 +859,12 @@ const TopluTutanak = () => {
                                         disabled={filteredVeriler.length === 0}
                                     >
                                         <CheckCircle2 size={17} />
-                                        {isAllFilteredSelected ? 'Seçimi Kaldır' : 'Görünenleri Seç'}
+                                        {isAllFilteredSelected ? 'Filtrelenen seçimi kaldır' : 'Filtrelenenleri Seç'}
                                     </button>
                                 </div>
                             </div>
 
-                            <div className="tt-table-scroll">
+                            <div className="tt-table-scroll" ref={tableRef}>
                                 <table className="tt-table">
                                     <thead>
                                         <tr>
@@ -988,7 +939,7 @@ const TopluTutanak = () => {
                                             </tr>
                                         )}
 
-                                        {filteredVeriler.map((item) => {
+                                        {pageRows.map((item) => {
                                             const isSelected = selectedIds.includes(item.TMSDespatchId);
                                             const key = U(item.SupplierCurrentAccountFullTitle);
                                             const matches = firmaEslesmeleri[key] || [];
@@ -1059,6 +1010,7 @@ const TopluTutanak = () => {
                                     </tbody>
                                 </table>
                             </div>
+                            <footer className="ev45-pager"><span>{filteredVeriler.length?pageStart+1:0}–{Math.min(pageStart+pageSize,filteredVeriler.length)} / {filteredVeriler.length} kayıt</span><div><button type="button" className="evora-btn" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)} aria-label="Önceki sayfa">‹</button><strong>{currentPage} / {pages}</strong><button type="button" className="evora-btn" disabled={currentPage>=pages} onClick={()=>setPage(currentPage+1)} aria-label="Sonraki sayfa">›</button></div><span>{selectedIds.length} seçili</span></footer>
                         </section>
                     </main>
                 </div>
@@ -1090,6 +1042,7 @@ const TopluTutanak = () => {
                     <span>Tüm hakları saklıdır</span>
                 </footer>
             </div>
+            {(loading||vknLoading||creating||creatingPdf)&&<EvoraLoading message={loading?'TMS seferleri yükleniyor…':vknLoading?'Firma bilgileri eşleştiriliyor…':creating?'Word arşivi hazırlanıyor…':'PDF arşivi hazırlanıyor…'} detail={vknLoading?`%${vknProgress} · ${vknFound} eşleşme / ${vknTotal} firma`:'Lütfen bekleyin.'}/>}
         </div>
     );
 };

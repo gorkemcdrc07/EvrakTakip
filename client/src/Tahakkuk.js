@@ -1,11 +1,18 @@
-import React, { useEffect, useMemo, useState } from "react";
-import Layout from "./components/Layout";
+import React, { useEffect, useMemo, useState, useRef, useLayoutEffect } from "react";
+import DemoModeBanner from "./components/DemoModeBanner";
+import useTabStore from "./stores/tabStore";
+import { EvoraLoading, evoraToast } from "./EvoraFeedback";
+import EvoraConfirm from "./EvoraConfirm";
+import "./evora-tahakkuk-v39.css";
+import TahakkukHistory from "./TahakkukHistory";
 import useDarkMode from "./hooks/useDarkMode";
 import { ArrowLeft, CalendarDays, Check, CircleDollarSign, Download, Edit3, FileSpreadsheet, History, Plus, Search, Trash2, Users, X } from "lucide-react";
 import { supabase } from "./supabaseClient";
 import { motion, AnimatePresence } from "framer-motion";
 import ExcelJS from "exceljs";
 import { logAudit } from "./services/operationsHub";
+
+const todayTR = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Istanbul", year:"numeric", month:"2-digit", day:"2-digit"}).format(new Date());
 
 const formatTR = (dateStr, time = false) => {
     if (!dateStr) return "-";
@@ -83,7 +90,24 @@ const STATUS_MAP = {
     bulunamadi: { label: "Bulunamadı", color: "bg-rose-500", light: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300", icon: "❌" }
 };
 
-export default function Tahakkuk() {
+export default function Tahakkuk({ tabId } = {}) {
+    const activeId = useTabStore(s => s.activeTabId);
+    const active = !tabId || activeId === tabId;
+    const [busy, setBusy] = useState("");
+    const busyRef = useRef(false);
+    const tableRef = useRef(null);
+    const [page, setPage] = useState(1);
+    const [fitRows, setFitRows] = useState(10);
+    const [sizeMode, setSizeMode] = useState("auto");
+    const [loadError, setLoadError] = useState("");
+    const [statusConfirm, setStatusConfirm] = useState(null);
+    const [expiredConfirm, setExpiredConfirm] = useState(false);
+    const runBusy = async (label, action) => {
+        if (busyRef.current) return;
+        busyRef.current = true; setBusy(label);
+        try { await action(); } catch (error) { evoraToast("error", error?.message || "İşlem tamamlanamadı."); }
+        finally { busyRef.current = false; setBusy(""); }
+    };
     useDarkMode();
     const adSoyad = canonicalTurkishName(localStorage.getItem("ad") ?? "Kullanıcı");
     const [rows, setRows] = useState([]);
@@ -114,7 +138,6 @@ export default function Tahakkuk() {
     const [historyQuery, setHistoryQuery] = useState("");
     const [historyType, setHistoryType] = useState("all");
     const [historyUser, setHistoryUser] = useState("all");
-    const [expandedHistory, setExpandedHistory] = useState({});
 
     const loadHistory = async (firm = null) => {
         setHistoryLoading(true);
@@ -150,7 +173,6 @@ export default function Tahakkuk() {
         setHistoryQuery("");
         setHistoryType("all");
         setHistoryUser("all");
-        setExpandedHistory({});
         setHistoryOpen(true);
         try { await loadHistory(firm); } catch (_) { /* Hata panelde gösterilir. */ }
     };
@@ -193,12 +215,12 @@ export default function Tahakkuk() {
     };
     const historyUsers = [...new Set(historyRows.map(r => r.kullanici_adi || "Belirlenemedi"))].sort((a,b) => a.localeCompare(b,"tr"));
     const filteredHistory = historyRows.filter(r => {
+        if (historyType !== "all" && historyKind(r) !== historyType) return false;
+        if (historyUser !== "all" && (r.kullanici_adi || "Belirlenemedi") !== historyUser) return false;
+        if (!normalizeTurkishKey(historyQuery)) return true;
         const text = `${r.firma_adi || ""} ${r.kullanici_adi || ""} ${r.islem_tipi || ""} ${r.aciklama || ""} ${r.eski_veri?.aciklama || ""} ${r.yeni_veri?.aciklama || ""} ${describeChanges(r)}`;
-        return (historyType === "all" || historyKind(r) === historyType) &&
-            (historyUser === "all" || (r.kullanici_adi || "Belirlenemedi") === historyUser) &&
-            normalizeTurkishKey(text).includes(normalizeTurkishKey(historyQuery));
+        return normalizeTurkishKey(text).includes(normalizeTurkishKey(historyQuery));
     });
-    const historyCount = kind => historyRows.filter(r => historyKind(r) === kind).length;
 
     const paymentOptions = useMemo(() => {
         const options = [];
@@ -230,7 +252,7 @@ export default function Tahakkuk() {
     const [form, setForm] = useState({
         tedarikci_firma: "",
         odeme_gunu: paymentOptions[0]?.v || "",
-        tarih: new Date().toISOString().split("T")[0],
+        tarih: todayTR(),
         not: ""
     });
 
@@ -333,11 +355,13 @@ export default function Tahakkuk() {
     }, [open, editingId, paymentOptions]);
 
     const fetchRows = async () => {
-        const { data } = await supabase
+        const { data, error } = await supabase
             .from("tahakkuk")
             .select("*")
             .order("olusturulma_tarihi", { ascending: false });
 
+        if (error) { setLoadError(error.message); evoraToast("error", "Tahakkuk listesi okunamadı: " + error.message); return; }
+        setLoadError("");
         if (data) {
             setFirmCatalogRows(data);
             setRows(dedupeTahakkukRows(data));
@@ -355,7 +379,8 @@ export default function Tahakkuk() {
             .lt("odeme_gunu", todayStr)
             .order("odeme_gunu", { ascending: true });
 
-        if (error || !data || data.length === 0) {
+        if (error) { evoraToast("error", "Geçmiş tarihli kayıtlar okunamadı: " + error.message); return; }
+        if (!data || data.length === 0) {
             setExpiredRows([]);
             setSelectedExpiredIds([]);
             setExpiredPanelOpen(false);
@@ -364,8 +389,7 @@ export default function Tahakkuk() {
 
         const uniqueExpired = dedupeTahakkukRows(data);
         setExpiredRows(uniqueExpired);
-        setSelectedExpiredIds(uniqueExpired.map((r) => r.id));
-        setExpiredPanelOpen(true);
+        setSelectedExpiredIds([]);
     };
 
     useEffect(() => {
@@ -374,10 +398,10 @@ export default function Tahakkuk() {
             await checkExpiredRows();
         };
 
-        init();
+        runBusy("Tahakkuk kayıtları yükleniyor…", init);
     }, []);
 
-    const handleBulkStatusUpdate = async (newStatus) => {
+    const handleBulkStatusUpdate = async (newStatus, ids = selectedIds) => {
         const now = new Date().toISOString();
         const islemNotu = `TOPLU ${STATUS_MAP[newStatus].label.toLocaleUpperCase("tr-TR")} YAPILDI`;
 
@@ -389,14 +413,15 @@ export default function Tahakkuk() {
                 guncelleme_tarihi: now,
                 son_islem: islemNotu
             })
-            .in("id", selectedIds);
+            .in("id", ids);
 
         if (!error) {
-            await logAudit("Tahakkuk toplu durum değiştirdi", "tahakkuk", selectedIds.join(","), { ids: selectedIds }, { durum: newStatus }, "/tahakkuk");
+            await logAudit("Tahakkuk toplu durum değiştirdi", "tahakkuk", ids.join(","), { ids }, { durum: newStatus }, "/tahakkuk");
             await fetchRows();
             setSelectedIds([]);
+            evoraToast("success", "Seçilen kayıtların durumu güncellendi.");
         } else {
-            alert("Toplu durum güncellenemedi: " + error.message);
+            evoraToast("error", "Toplu durum güncellenemedi: " + error.message);
         }
     };
     const chunkArray = (arr, size = 100) => {
@@ -432,14 +457,15 @@ export default function Tahakkuk() {
 
             setSelectedIds([]);
             setConfirmDelete({ open: false, id: null, isBulk: false });
+            evoraToast("success", "Seçilen kayıtlar silindi.");
         } catch (error) {
             console.error(error);
-            alert("Silme sırasında hata oluştu: " + error.message);
+            evoraToast("error", "Silme sırasında hata oluştu: " + error.message);
         }
     };
     const deleteSelectedExpiredRows = async () => {
         if (selectedExpiredIds.length === 0) {
-            alert("Silmek için en az bir kayıt seçmelisiniz.");
+            evoraToast("error", "Silmek için en az bir kayıt seçmelisiniz.");
             return;
         }
 
@@ -451,9 +477,11 @@ export default function Tahakkuk() {
 
             await fetchRows();
             await checkExpiredRows();
+            setExpiredPanelOpen(false);
+            evoraToast("success", "Geçmiş tarihli seçili kayıtlar silindi.");
         } catch (error) {
             console.error(error);
-            alert("Silme sırasında hata oluştu: " + error.message);
+            evoraToast("error", "Silme sırasında hata oluştu: " + error.message);
         } finally {
             setDeletingExpired(false);
         }
@@ -461,18 +489,18 @@ export default function Tahakkuk() {
 
     const exportToExcel = async () => {
         if (filteredRows.length === 0) {
-            alert("Excel aktarımı için filtreye uygun tahakkuk kaydı bulunamadı.");
+            evoraToast("error", "Excel aktarımı için filtreye uygun tahakkuk kaydı bulunamadı.");
             return;
         }
         let allHistory;
         try {
             allHistory = await loadHistory(null);
             if (allHistory.length === 0 && filteredRows.length > 0) {
-                alert("İşlem geçmişi henüz boş. Eksik rapor oluşturulmadı.");
+                evoraToast("error", "İşlem geçmişi henüz boş. Eksik rapor oluşturulmadı.");
                 return;
             }
         } catch (error) {
-            alert("İşlem geçmişi okunamadığı için eksik Excel hazırlanmadı: " + error.message);
+            evoraToast("error", "İşlem geçmişi okunamadığı için eksik Excel hazırlanmadı: " + error.message);
             return;
         }
 
@@ -732,9 +760,10 @@ export default function Tahakkuk() {
             link.click();
             link.remove();
             window.setTimeout(()=>URL.revokeObjectURL(url),60000);
+            evoraToast("success", "Detaylı Excel raporu hazırlandı.");
         } catch (error) {
             console.error("Excel raporu oluşturulamadı",error);
-            alert("Detaylı Excel raporu oluşturulamadı: " + error.message);
+            evoraToast("error", "Detaylı Excel raporu oluşturulamadı: " + error.message);
         }
     };
 
@@ -754,8 +783,9 @@ export default function Tahakkuk() {
 
         if (!error) {
             await logAudit("Tahakkuk durumunu değiştirdi", "tahakkuk", id, selectedRow?.id === id ? selectedRow : null, { durum: newStatus }, "/tahakkuk");
-            fetchRows();
-            checkExpiredRows();
+            await fetchRows();
+            await checkExpiredRows();
+            evoraToast("success", "Ödeme durumu güncellendi.");
 
             if (selectedRow?.id === id) {
                 setSelectedRow({
@@ -766,11 +796,11 @@ export default function Tahakkuk() {
                     son_islem: islemNotu
                 });
             }
-        }
+        } else { evoraToast("error", "Durum güncellenemedi: " + error.message); }
     };
 
     const handleSave = async () => {
-        if (!form.tedarikci_firma.trim()) return alert("Firma adı giriniz!");
+        if (!form.tedarikci_firma.trim()) return evoraToast("error", "Firma adı giriniz!");
 
         const correctedFirmName = canonicalTurkishName(applyKnownFirmSpelling(form.tedarikci_firma));
         const correctedKey = normalizedFirmName(correctedFirmName);
@@ -782,7 +812,7 @@ export default function Tahakkuk() {
             .order("olusturulma_tarihi", { ascending: true });
 
         if (firmCheckError) {
-            return alert("Firma kontrolü yapılamadı. Lütfen tekrar deneyin.");
+            return evoraToast("error", "Firma kontrolü yapılamadı. Lütfen tekrar deneyin.");
         }
 
         const dbDuplicate = (latestFirms || []).find((row) =>
@@ -793,11 +823,11 @@ export default function Tahakkuk() {
         if (dbDuplicate) {
             const registeredName = canonicalTurkishName(dbDuplicate.tedarikci_firma);
             setForm((prev) => ({ ...prev, tedarikci_firma: registeredName }));
-            return alert(`Bu firma zaten kayıtlı: ${registeredName}`);
+            return evoraToast("error", `Bu firma zaten kayıtlı: ${registeredName}`);
         }
 
         setSaving(true);
-
+        try {
         const payload = {
             tedarikci_firma: correctedFirmName,
             tarih: form.tarih,
@@ -828,14 +858,14 @@ export default function Tahakkuk() {
             setForm({
                 tedarikci_firma: "",
                 odeme_gunu: paymentOptions[0]?.v || "",
-                tarih: new Date().toISOString().split("T")[0],
+                tarih: todayTR(),
                 not: ""
             });
             await fetchRows();
             await checkExpiredRows();
-        }
-
-        setSaving(false);
+            evoraToast("success", editingId ? "Tahakkuk kaydı güncellendi." : "Tahakkuk kaydı oluşturuldu.");
+        } else { evoraToast("error", "Kayıt tamamlanamadı: " + error.message); }
+        } finally { setSaving(false); }
     };
 
     const openEdit = (e, r) => {
@@ -874,113 +904,62 @@ export default function Tahakkuk() {
         );
     };
 
+    const size = sizeMode === "auto" ? fitRows : Number(sizeMode);
+    const pageCount = Math.max(1, Math.ceil(filteredRows.length / size));
+    const currentPage = Math.min(page, pageCount);
+    const visibleRows = filteredRows.slice((currentPage - 1) * size, currentPage * size);
+    const pageSelected = visibleRows.length > 0 && visibleRows.every(r => selectedIds.includes(r.id));
+    const counts = Object.fromEntries(Object.keys(STATUS_MAP).map(k => [k, rows.filter(r => r.durum === k).length]));
+    const fmt = n => Number(n).toLocaleString("tr-TR");
+    useEffect(() => { setPage(1); setSelectedIds([]); }, [q, filterStatus, filterPaymentDay]);
+    useEffect(() => { setPage(1); }, [size]);
+    useEffect(() => { if (tableRef.current) tableRef.current.scrollTop = 0; }, [currentPage, size]);
+    useLayoutEffect(() => {
+        if (!active) return;
+        const el = tableRef.current; if (!el) return;
+        const fit = () => { if (el.clientHeight) setFitRows(Math.max(1, Math.min(100, Math.floor((el.clientHeight - (el.querySelector("thead")?.getBoundingClientRect().height || 38) - 2) / 48)))); };
+        const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+        ro?.observe(el); window.addEventListener("resize", fit); fit();
+        return () => { ro?.disconnect(); window.removeEventListener("resize", fit); };
+    }, [active]);
+    const askStatus = (ids, next) => setStatusConfirm({ ids, next });
     return (
-        <Layout>
-            <div className="min-h-screen bg-slate-50 dark:bg-[#0b1220] text-slate-900 dark:text-slate-100 p-5 sm:p-6 lg:p-8 font-sans w-full transition-colors">
-                {/* Ayrıntılı tahakkuk işlem geçmişi: diğer ekranların görünümü korunur. */}
+        <div className="evora-workspace ev39">
+            <DemoModeBanner />
+            {active && busy && <EvoraLoading message={busy} detail="Tahakkuk bilgileri işleniyor."/>}
+            {active && statusConfirm && !busy && <EvoraConfirm title="Ödeme durumu değiştirilsin mi?" message={`${statusConfirm.ids.length} kayıt “${STATUS_MAP[statusConfirm.next].label}” olarak işaretlenecek.`} confirmLabel="Durumu güncelle" onCancel={()=>setStatusConfirm(null)} onConfirm={()=>{ const {ids,next}=statusConfirm; setStatusConfirm(null); runBusy("Ödeme durumu güncelleniyor…",()=>ids.length===1&&!selectedIds.includes(ids[0])?updateStatus(ids[0],next):handleBulkStatusUpdate(next,ids)); }}/>}
+            {active && expiredConfirm && !busy && <EvoraConfirm danger title="Geçmiş kayıtlar silinsin mi?" message={`${selectedExpiredIds.length} seçili kayıt kalıcı olarak silinecek. Bu işlem geri alınamaz.`} confirmLabel="Seçilenleri sil" onCancel={()=>setExpiredConfirm(false)} onConfirm={()=>{setExpiredConfirm(false);runBusy("Geçmiş kayıtlar siliniyor…",deleteSelectedExpiredRows);}}/>}
+            {active && confirmDelete.open && !busy && <EvoraConfirm danger title="Tahakkuk kaydı silinsin mi?" message={`${confirmDelete.isBulk ? selectedIds.length : 1} kayıt kalıcı olarak silinecek. Bu işlem geri alınamaz.`} confirmLabel="Sil" onCancel={()=>setConfirmDelete({open:false,id:null,isBulk:false})} onConfirm={()=>runBusy("Tahakkuk kayıtları siliniyor…",executeDelete)}/>}
+            <div className="ev39-body">
+                {/* EVORA V4.0: kompakt işlem geçmişi */}
                 <AnimatePresence>
-                    {historyOpen && (
-                        <div className="fixed inset-0 z-[12000] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-5">
-                            <motion.div initial={{ opacity: 0, scale: .97, y: 15 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, y: 15 }}
-                                className="w-full max-w-7xl max-h-[96vh] overflow-hidden flex flex-col rounded-[26px] bg-slate-50 dark:bg-[#101827] border border-slate-200 dark:border-white/10 shadow-2xl">
-                                <div className="shrink-0 bg-gradient-to-r from-indigo-700 via-blue-700 to-sky-700 p-5 sm:p-6 text-white">
-                                    <div className="flex items-start justify-between gap-3">
-                                        <div className="flex items-center gap-3"><div className="p-3 rounded-2xl bg-white/15"><History size={25}/></div>
-                                            <div><h2 className="text-xl sm:text-2xl font-black">Tahakkuk İşlem Geçmişi</h2>
-                                                <p className="text-xs sm:text-sm text-blue-100 mt-1">{historyFirm?.tedarikci_firma || "Tüm firmalar"} · Kayıt ve değişiklik takip merkezi</p></div>
-                                        </div>
-                                        <button onClick={() => setHistoryOpen(false)} className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20" aria-label="Kapat"><X size={21}/></button>
-                                    </div>
-                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mt-5">
-                                        {[["Toplam işlem",historyRows.length,"bg-white/15"],["Ekleme",historyCount("EKLEME"),"bg-emerald-400/20"],["Güncelleme",historyCount("GUNCELLEME"),"bg-amber-300/20"],["Silme",historyCount("SILME"),"bg-rose-400/20"]].map(([label,count,color]) => (
-                                            <div key={label} className={`rounded-2xl p-3 sm:p-4 border border-white/15 ${color}`}><div className="text-xs text-white/80 font-semibold">{label}</div><div className="text-2xl sm:text-3xl font-black mt-1">{count}</div></div>
-                                        ))}
-                                    </div>
-                                </div>
-                                <div className="shrink-0 p-3 sm:p-4 border-b border-slate-200 dark:border-white/10 bg-white dark:bg-[#111927]">
-                                    <div className="flex flex-wrap gap-2">
-                                        <div className="flex-1 min-w-[200px] relative"><Search size={17} className="absolute left-3 top-3.5 text-slate-400"/>
-                                            <input className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0c1422] text-slate-900 dark:text-white pl-10 pr-3 py-3 text-sm outline-none focus:ring-2 focus:ring-sky-500" placeholder="Firma, kişi, açıklama veya değişiklik ara..." value={historyQuery} onChange={e => setHistoryQuery(e.target.value)}/>
-                                        </div>
-                                        <select aria-label="İşlem türü" className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0c1422] text-slate-900 dark:text-white px-3 py-3 text-sm" value={historyType} onChange={e => setHistoryType(e.target.value)}>
-                                            <option value="all">Tüm işlemler</option><option value="EKLEME">Eklemeler</option><option value="GUNCELLEME">Güncellemeler</option><option value="SILME">Silmeler</option>
-                                        </select>
-                                        <select aria-label="Kullanıcı" className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0c1422] text-slate-900 dark:text-white px-3 py-3 text-sm max-w-[230px]" value={historyUser} onChange={e => setHistoryUser(e.target.value)}>
-                                            <option value="all">Tüm kullanıcılar</option>{historyUsers.map(name => <option key={name} value={name}>{name}</option>)}
-                                        </select>
-                                        <button onClick={() => loadHistory(historyFirm).catch(() => {})} disabled={historyLoading} className="rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-4 py-3 font-bold text-sm text-white">{historyLoading ? "Yükleniyor..." : "↻ Yenile"}</button>
-                                    </div>
-                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2">{filteredHistory.length} işlem görüntüleniyor · Kullanıcı isimleri kayıt verisinden gelir; doğrulanmış oturum kimliği yerine geçmez.</p>
-                                </div>
-                                <div className="overflow-y-auto flex-1 p-3 sm:p-5 space-y-3">
-                                    {historyLoading && <p className="p-5 text-slate-500">Geçmiş yükleniyor...</p>}
-                                    {historyError && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-700">{historyError}</p>}
-                                    {!historyLoading && !historyError && filteredHistory.length === 0 && <p className="p-8 text-center text-slate-500">Arama veya filtreye uygun işlem bulunamadı.</p>}
-                                    {!historyLoading && !historyError && filteredHistory.map(r => {
-                                        const kind = historyKind(r);
-                                        const details = historyChanges(r);
-                                        const expanded = Boolean(expandedHistory[r.id]);
-                                        const before = r.eski_veri || {};
-                                        const after = r.yeni_veri || {};
-                                        const note = kind === "SILME" ? before.aciklama : after.aciklama;
-                                        const noteBefore = before.aciklama;
-                                        const noteAfter = after.aciklama;
-                                        const color = kind === "EKLEME" ? "emerald" : kind === "SILME" ? "rose" : "amber";
-                                        const accent = {emerald:"border-l-emerald-500",rose:"border-l-rose-500",amber:"border-l-amber-500"}[color];
-                                        const badge = {emerald:"bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",rose:"bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",amber:"bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"}[color];
-                                        return <article key={r.id} className={`rounded-2xl border border-l-4 ${accent} border-slate-200 dark:border-white/10 bg-white dark:bg-[#172235] shadow-sm overflow-hidden`}>
-                                            <div className="p-4 sm:p-5">
-                                                <div className="flex flex-wrap items-start justify-between gap-3">
-                                                    <div className="min-w-0 flex-1"><div className="flex items-center flex-wrap gap-2"><span className={`rounded-lg px-2.5 py-1 text-[11px] font-black ${badge}`}>{kind === "GUNCELLEME" ? "DÜZENLEME" : kind}</span>
-                                                        <h3 className="font-black text-base sm:text-lg text-slate-900 dark:text-white break-words">{r.firma_adi || after.tedarikci_firma || before.tedarikci_firma || "Firma bilinmiyor"}</h3></div>
-                                                        <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-slate-600 dark:text-slate-300"><span>👤 <strong>{r.kullanici_adi || "Kullanıcı belirtilmemiş"}</strong></span><span>🕒 {formatTR(r.islem_tarihi, true)}</span></div>
-                                                    </div>
-                                                    <button onClick={() => setExpandedHistory(prev => ({...prev,[r.id]:!prev[r.id]}))} className="shrink-0 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-200 px-3 py-2 text-xs font-black hover:bg-indigo-100 dark:hover:bg-indigo-500/25">{expanded ? "Detayı gizle ▲" : `Tüm detaylar (${details.length}) ▼`}</button>
-                                                </div>
-                                                <div className="mt-3 rounded-xl bg-slate-50 dark:bg-[#0d1726] p-3 border border-slate-100 dark:border-white/5">
-                                                    <p className="text-[11px] font-black tracking-wide text-slate-500 dark:text-slate-400 uppercase mb-1">Kullanıcı açıklaması</p>
-                                                    <p className="text-sm whitespace-pre-wrap break-words text-slate-800 dark:text-slate-100">{historyValue(note)}</p>
-                                                </div>
-                                                {r.aciklama && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400 whitespace-pre-wrap break-words">İşlem notu: {r.aciklama}</p>}
-                                                <div className="flex flex-wrap gap-2 mt-3 text-xs text-slate-600 dark:text-slate-300">
-                                                    {(after.odeme_gunu || before.odeme_gunu) && <span className="rounded-lg bg-slate-100 dark:bg-white/5 px-3 py-2">📅 Ödeme: <b>{formatTR(after.odeme_gunu || before.odeme_gunu)}</b></span>}
-                                                    {(after.durum || before.durum) && <span className="rounded-lg bg-slate-100 dark:bg-white/5 px-3 py-2">Durum: <b>{STATUS_MAP[after.durum || before.durum]?.label || after.durum || before.durum}</b></span>}
-                                                    {(after.tarih || before.tarih) && <span className="rounded-lg bg-slate-100 dark:bg-white/5 px-3 py-2">Tahakkuk: <b>{formatTR(after.tarih || before.tarih)}</b></span>}
-                                                </div>
-                                            </div>
-                                            {expanded && <div className="border-t border-slate-200 dark:border-white/10 p-4 sm:p-5 bg-slate-50/80 dark:bg-[#111b2b]">
-                                                <h4 className="font-black text-sm text-slate-900 dark:text-white mb-3">{kind === "EKLEME" ? "Oluşturulan kaydın tüm alanları" : kind === "SILME" ? "Silinmeden önceki kayıt" : "Değişen alanlar: önce / sonra"}</h4>
-                                                {noteBefore !== undefined && noteAfter !== undefined && historyValue(noteBefore) !== historyValue(noteAfter) && <div className="mb-3 grid grid-cols-1 md:grid-cols-2 gap-2"><div className="rounded-xl bg-rose-50 dark:bg-rose-500/10 p-3"><div className="text-xs font-bold text-rose-700 dark:text-rose-300 mb-1">Eski açıklama</div><div className="whitespace-pre-wrap break-words text-sm text-slate-800 dark:text-slate-100">{historyValue(noteBefore)}</div></div><div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 p-3"><div className="text-xs font-bold text-emerald-700 dark:text-emerald-300 mb-1">Yeni açıklama</div><div className="whitespace-pre-wrap break-words text-sm text-slate-800 dark:text-slate-100">{historyValue(noteAfter)}</div></div></div>}
-                                                {details.length === 0 ? <p className="text-sm text-slate-500">Alan detayı kayıtlı değil.</p> : <div className="space-y-2">{details.map(({field,old,next}) => <div key={field} className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#172235] p-3"><div className="text-xs font-black text-indigo-600 dark:text-indigo-300 mb-2">{HISTORY_FIELDS[field] || field}</div><div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm"><div className="min-w-0"><div className="text-[10px] uppercase text-slate-500 font-bold mb-1">{kind === "EKLEME" ? "Öncesi" : "Eski değer"}</div><div className="whitespace-pre-wrap break-words text-slate-600 dark:text-slate-300">{historyValue(old)}</div></div><div className="min-w-0"><div className="text-[10px] uppercase text-slate-500 font-bold mb-1">{kind === "SILME" ? "Silme sonrası" : "Yeni değer"}</div><div className="whitespace-pre-wrap break-words font-semibold text-slate-900 dark:text-white">{historyValue(next)}</div></div></div></div>)}</div>}
-                                                <div className="mt-3 pt-3 border-t border-slate-200 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 break-all">İşlem ID: {r.id} · Tahakkuk ID: {r.tahakkuk_id || "—"} · {r.kullanici_id ? `Oturum kimliği kaydı: ${r.kullanici_id} (ayrıca doğrulanmalı)` : "Doğrulanmış oturum kimliği kaydedilmemiş"}</div>
-                                            </div>}
-                                        </article>;
-                                    })}
-                                </div>
-                            </motion.div>
-                        </div>
-                    )}
+                    {active && historyOpen && <TahakkukHistory key="tahakkuk-history"
+                        firm={historyFirm} rows={historyRows} filtered={filteredHistory} users={historyUsers}
+                        query={historyQuery} setQuery={setHistoryQuery} type={historyType} setType={setHistoryType}
+                        user={historyUser} setUser={setHistoryUser} loading={historyLoading} error={historyError}
+                        reload={()=>loadHistory(historyFirm)} close={()=>setHistoryOpen(false)} kindOf={historyKind}
+                        changesOf={historyChanges} valueOf={historyValue} fields={HISTORY_FIELDS} format={formatTR} statuses={STATUS_MAP}/>}
                 </AnimatePresence>
 
                 {/* Geçmiş Tarihli Kayıtlar Paneli */}
                 <AnimatePresence>
-                    {expiredPanelOpen && expiredRows.length > 0 && (
-                        <div className="fixed inset-0 z-[11050] flex items-center justify-center p-8 bg-black/95 backdrop-blur-xl">
+                    {active && expiredPanelOpen && expiredRows.length > 0 && (
+                        <div className="fixed inset-0 z-[11050] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
                             <motion.div
                                 initial={{ scale: 0.95, opacity: 0 }}
                                 animate={{ scale: 1, opacity: 1 }}
                                 exit={{ scale: 0.95, opacity: 0 }}
-                                className="bg-slate-900 w-full max-w-5xl rounded-[3rem] p-10 border border-rose-900/30 shadow-2xl"
+                                className="ev39-expired-panel w-full max-w-5xl rounded-xl p-6 border shadow-xl"
                             >
                                 <div className="flex items-start justify-between gap-6 mb-8">
                                     <div>
-                                        <h2 className="text-4xl font-black text-white uppercase italic">
+                                        <h2 className="text-2xl font-bold">
                                             Geçmiş Tarihli Kayıtlar
                                         </h2>
-                                        <p className="text-slate-400 font-bold mt-3 uppercase">
+                                        <p className="text-sm mt-3">
                                             Ödeme tarihi geçmiş kayıtlar bulundu. Silmek istiyor musun?
                                         </p>
-                                        <p className="text-rose-400 font-bold mt-2 uppercase">
+                                        <p className="text-sm mt-2">
                                             İstersen aradan ayıklayıp sadece seçtiklerini silebilirsin.
                                         </p>
                                     </div>
@@ -1012,7 +991,7 @@ export default function Tahakkuk() {
                                     </button>
 
                                     <button
-                                        onClick={deleteSelectedExpiredRows}
+                                        onClick={()=>setExpiredConfirm(true)}
                                         disabled={deletingExpired || selectedExpiredIds.length === 0}
                                         className={`px-6 py-3 rounded-2xl font-black transition-all ${deletingExpired || selectedExpiredIds.length === 0
                                                 ? "bg-rose-900/40 text-rose-300/40 cursor-not-allowed"
@@ -1090,332 +1069,15 @@ export default function Tahakkuk() {
                     )}
                 </AnimatePresence>
 
+                <header className="ev39-head"><div><div className="evora-eyebrow">EVORA / FİNANS OPERASYONLARI</div><h1>Tahakkuk</h1><p>Firma kayıtları, ödeme tarihleri ve işlem geçmişi.</p></div><div className="ev39-actions"><button className="evora-btn" onClick={()=>runBusy("Kayıtlar yenileniyor…",async()=>{await fetchRows();await checkExpiredRows();})}><CalendarDays/> Yenile</button><button className="evora-btn" onClick={()=>openHistory()}><History/> İşlem geçmişi</button><button className="evora-btn" onClick={()=>runBusy("Excel hazırlanıyor…",exportToExcel)}><Download/> Excel</button><button className="evora-btn evora-btn--primary" onClick={()=>{setEditingId(null);setShowSuggestions(false);setForm({tedarikci_firma:"",odeme_gunu:paymentOptions[0]?.v||"",tarih:todayTR(),not:""});setOpen(true);}}><Plus/> Yeni kayıt</button></div></header>
+                {loadError && <div className="ev39-error" role="alert">Kayıtlar yenilenemedi: {loadError}. Görünen liste güncel olmayabilir.</div>}
+                <section className="ev39-overview"><div className="ev39-metrics">{[["all","Toplam kayıt",rows.length,Users],["odenecek","Ödenecek",counts.odenecek,CalendarDays],["odendi","Ödendi",counts.odendi,Check],["bulunamadi","Bulunamadı",counts.bulunamadi,Search]].map(([key,label,n,Icon])=><button key={key} type="button" className={`ev39-metric ${filterStatus===key?"is-active":""} ev39-${key}`} onClick={()=>setFilterStatus(key)} aria-pressed={filterStatus===key}><Icon/><span>{label}<strong>{fmt(n)}</strong></span></button>)}</div><div className="ev39-distribution"><div><strong>Ödeme durumu</strong><small>Tüm kayıtlar</small></div><div className="ev39-bar" aria-label="Ödeme durumu dağılımı">{Object.keys(STATUS_MAP).map(key=><span key={key} className={`ev39-segment ev39-${key}`} title={`${STATUS_MAP[key].label}: ${counts[key]}`} style={{width:`${rows.length?counts[key]/rows.length*100:0}%`}}/>)}</div><div className="ev39-legend">{Object.keys(STATUS_MAP).map(key=><span key={key} className={`ev39-${key}`}><i/>{STATUS_MAP[key].label} {fmt(counts[key])}</span>)}</div></div></section>
+                <div className="ev39-toolbar"><div className="ev39-search"><Search size={17}/><input aria-label="Firma veya açıklama ara" className="evora-field" placeholder="Firma veya açıklama ara…" value={q} onChange={e=>setQ(e.target.value)}/></div><select aria-label="Ödeme günü" className="evora-field" value={filterPaymentDay} onChange={e=>setFilterPaymentDay(e.target.value)}><option value="all">Tüm ödeme günleri</option>{[...new Set([...paymentOptions.map(o=>o.v),...rows.map(r=>r.odeme_gunu).filter(Boolean)])].sort().map(d=><option key={d} value={d}>{paymentOptions.find(o=>o.v===d)?.l || formatTR(d)}</option>)}</select><button className="evora-btn" onClick={()=>{setQ("");setFilterStatus("all");setFilterPaymentDay("all");}}>Filtreleri temizle</button><button className="evora-btn" disabled={!filteredRows.length} onClick={()=>setSelectedIds(filteredRows.map(r=>r.id))}>Filtrelenenleri seç ({fmt(filteredRows.length)})</button><button className="evora-btn ev39-expired" disabled={!expiredRows.length} onClick={()=>{setSelectedExpiredIds([]);setExpiredPanelOpen(true);}}>Geçmiş tarihli ({fmt(expiredRows.length)})</button></div>
+                {selectedIds.length>0&&<div className="ev39-selection"><strong>{fmt(selectedIds.length)} kayıt seçildi</strong><span>Diğer sayfalardaki seçimler dahil</span><div className="ev39-actions">{Object.entries(STATUS_MAP).map(([key,val])=><button className="evora-btn" key={key} onClick={()=>askStatus([...selectedIds],key)}>{val.label} yap</button>)}<button className="evora-btn evora-btn--danger" onClick={()=>setConfirmDelete({open:true,id:null,isBulk:true})}><Trash2/> Sil</button><button className="evora-btn" onClick={()=>setSelectedIds([])}>Seçimi kaldır</button></div></div>}
+                <div className="ev39-table-area" ref={tableRef}><table className="ev39-table"><colgroup><col style={{width:42}}/><col style={{width:"23%"}}/><col style={{width:"12%"}}/><col style={{width:"12%"}}/><col style={{width:"13%"}}/><col style={{width:"14%"}}/><col/><col style={{width:108}}/></colgroup><thead><tr><th><input type="checkbox" aria-label="Bu sayfadaki kayıtları seç" checked={pageSelected} onChange={()=>setSelectedIds(prev=>pageSelected?prev.filter(id=>!visibleRows.some(r=>r.id===id)):[...new Set([...prev,...visibleRows.map(r=>r.id)])])}/></th><th>Firma / Açıklama</th><th>Tahakkuk tarihi</th><th>Ödeme günü</th><th>Durum</th><th>Oluşturan</th><th>Son işlem</th><th>İşlemler</th></tr></thead><tbody>{visibleRows.map(r=><tr key={r.id} className={selectedIds.includes(r.id)?"is-selected":""}><td><input type="checkbox" aria-label={`${r.tedarikci_firma} seç`} checked={selectedIds.includes(r.id)} onChange={()=>toggleSelect(r.id)}/></td><td><button className="ev39-firm" onClick={()=>openHistory(r)} title={`${r.tedarikci_firma} · İşlem geçmişi`}>{r.tedarikci_firma}</button><small title={r.aciklama||""}>{r.aciklama||"—"}</small></td><td>{formatTR(r.tarih)}</td><td>{formatTR(r.odeme_gunu)}</td><td><select aria-label={`${r.tedarikci_firma} ödeme durumu`} className={`ev39-status ev39-${r.durum}`} value={r.durum||""} onChange={e=>askStatus([r.id],e.target.value)}>{!STATUS_MAP[r.durum]&&<option value={r.durum||""}>{r.durum||"Belirsiz"}</option>}{Object.entries(STATUS_MAP).map(([key,v])=><option value={key} key={key}>{v.label}</option>)}</select></td><td><span title={r.olusturan_kullanici}>{r.olusturan_kullanici||"—"}</span><small>{formatTR(r.olusturulma_tarihi,true)}</small></td><td><span title={r.guncelleyen_kullanici}>{r.guncelleyen_kullanici||"—"}</span><small title={`${r.son_islem||""} ${formatTR(r.guncelleme_tarihi,true)}`}>{r.son_islem||"—"} · {formatTR(r.guncelleme_tarihi,true)}</small></td><td><div className="ev39-row-actions"><button className="evora-btn evora-btn--ghost" title="İşlem geçmişi" aria-label="İşlem geçmişi" onClick={()=>openHistory(r)}><History/></button><button className="evora-btn evora-btn--ghost" title="Düzenle" aria-label="Düzenle" onClick={e=>openEdit(e,r)}><Edit3/></button><button className="evora-btn evora-btn--danger" title="Sil" aria-label="Sil" onClick={()=>setConfirmDelete({open:true,id:r.id,isBulk:false})}><Trash2/></button></div></td></tr>)}</tbody></table>{!filteredRows.length&&!busy&&<div className="ev39-empty">{loadError?"Kayıtlar okunamadı.":"Filtreye uygun tahakkuk kaydı bulunamadı."}</div>}</div>
+                <footer className="ev39-footer"><span>{filteredRows.length?fmt((currentPage-1)*size+1):"0"}–{fmt(Math.min(currentPage*size,filteredRows.length))} / {fmt(filteredRows.length)} kayıt</span><div><button className="evora-btn" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)} aria-label="Önceki sayfa">‹</button><strong>{currentPage} / {pageCount}</strong><button className="evora-btn" disabled={currentPage>=pageCount} onClick={()=>setPage(currentPage+1)} aria-label="Sonraki sayfa">›</button></div><label>Satır <select aria-label="Sayfa başına satır" value={sizeMode} onChange={e=>setSizeMode(e.target.value)}><option value="auto">Otomatik ({fitRows})</option>{[25,50,100].map(n=><option key={n} value={String(n)}>{n}</option>)}</select></label></footer>
                 <AnimatePresence>
-                    {selectedIds.length > 0 && (
-                        <motion.div
-                            initial={{ y: -100 }}
-                            animate={{ y: 0 }}
-                            exit={{ y: -100 }}
-                            className="fixed top-[68px] left-0 right-0 z-[10000] bg-indigo-600 p-6 flex justify-between items-center shadow-2xl"
-                        >
-                            <div className="flex items-center gap-8 pl-10">
-                                <span className="text-3xl font-black text-white">
-                                    {selectedIds.length} KAYIT SEÇİLDİ
-                                </span>
-
-                                <div className="flex gap-2">
-                                    {Object.entries(STATUS_MAP).map(([key, val]) => (
-                                        <button
-                                            key={key}
-                                            onClick={() => handleBulkStatusUpdate(key)}
-                                            className="px-6 py-2 bg-white/20 hover:bg-white/40 rounded-xl font-bold text-sm uppercase transition-all"
-                                        >
-                                            {val.icon} {val.label} YAP
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-
-                            <div className="flex gap-4 pr-10">
-                                <button
-                                    onClick={() =>
-                                        setConfirmDelete({ open: true, id: null, isBulk: true })
-                                    }
-                                    className="px-8 py-3 bg-rose-500 hover:bg-rose-400 rounded-xl font-black text-white"
-                                >
-                                    🗑️ TOPLU SİL
-                                </button>
-
-                                <button
-                                    onClick={() => setSelectedIds([])}
-                                    className="px-8 py-3 bg-black/20 text-white font-bold rounded-xl"
-                                >
-                                    İPTAL
-                                </button>
-                            </div>
-                        </motion.div>
-                    )}
-                </AnimatePresence>
-
-                <header className="w-full mb-6 flex flex-col xl:flex-row xl:justify-between xl:items-center gap-4 border border-slate-200/80 dark:border-white/[.08] bg-white dark:bg-[#111927] rounded-[22px] p-5 sm:p-6 shadow-sm">
-                    <div>
-                        <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-950 dark:text-white">
-                            Tahakkuk <span className="text-sky-600 dark:text-sky-400">Paneli</span>
-                        </h1>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 font-bold mt-1.5">
-                            Kullanıcı: {adSoyad}
-                        </p>
-                    </div>
-
-                    <div className="flex gap-4 items-center">
-                        <select
-                            className="h-11 bg-slate-50 dark:bg-[#0d141f] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-100 px-3 rounded-xl font-bold text-xs focus:border-sky-400 outline-none"
-                            value={filterPaymentDay}
-                            onChange={(e) => setFilterPaymentDay(e.target.value)}
-                        >
-                            <option value="all">TÜM ÖDEME GÜNLERİ</option>
-                            {paymentOptions.map((o) => (
-                                <option key={o.v} value={o.v}>
-                                    {o.l}
-                                </option>
-                            ))}
-                        </select>
-
-                        <button
-                            onClick={() => openHistory()}
-                            className="h-11 px-4 rounded-xl font-black text-xs bg-indigo-600 text-white hover:bg-indigo-500 transition-all flex items-center gap-2"
-                        ><History size={16} /> İŞLEM GEÇMİŞİ</button>
-
-                        <button
-                            onClick={exportToExcel}
-                            className="h-11 px-4 rounded-xl font-black text-xs bg-emerald-600 text-white hover:bg-emerald-500 transition-all active:scale-95 flex items-center gap-2 shadow-sm"
-                        >
-                            📊 EXCEL
-                        </button>
-
-                        <input
-                            value={q}
-                            onChange={(e) => setQ(e.target.value)}
-                            placeholder="ARA..."
-                            className="h-11 w-full xl:w-[260px] px-4 rounded-xl bg-slate-50 dark:bg-[#0d141f] border border-slate-200 dark:border-white/10 text-sm font-bold text-slate-800 dark:text-slate-100 outline-none focus:border-sky-400 transition-all"
-                        />
-
-                        <LargeButton
-                            primary
-                            onClick={() => {
-                                setEditingId(null);
-                                setShowSuggestions(false);
-                                setForm({
-                                    tedarikci_firma: "",
-                                    odeme_gunu: paymentOptions[0]?.v || "",
-                                    tarih: new Date().toISOString().split("T")[0],
-                                    not: ""
-                                });
-                                setOpen(true);
-                            }}
-                        >
-                            ＋ YENİ KAYIT
-                        </LargeButton>
-                    </div>
-                </header>
-
-                <div className="flex gap-2 mb-4 overflow-x-auto pb-2">
-                    <button
-                        onClick={() => setFilterStatus("all")}
-                        className={`px-4 py-2.5 rounded-xl font-bold text-xs transition-all ${filterStatus === "all"
-                                ? "bg-sky-600 text-white"
-                                : "bg-white dark:bg-[#111927] border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-sky-600"
-                            }`}
-                    >
-                        TÜMÜ
-                    </button>
-
-                    {Object.entries(STATUS_MAP).map(([key, val]) => (
-                        <button
-                            key={key}
-                            onClick={() => setFilterStatus(key)}
-                            className={`px-4 py-2.5 rounded-xl font-bold text-xs transition-all ${filterStatus === key
-                                    ? `${val.color} text-white`
-                                    : "bg-white dark:bg-[#111927] border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-sky-600"
-                                }`}
-                        >
-                            {val.label.toUpperCase()}
-                        </button>
-                    ))}
-
-                    <button
-                        onClick={() =>
-                            setSelectedIds(
-                                selectedIds.length === filteredRows.length
-                                    ? []
-                                    : filteredRows.map((r) => r.id)
-                            )
-                        }
-                        className="ml-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111927] text-slate-500 dark:text-slate-400 text-xs font-bold hover:text-sky-600 transition-all"
-                    >
-                        {selectedIds.length === filteredRows.length ? "SEÇİMİ SIFIRLA" : "LİSTEYİ SEÇ"}
-                    </button>
-                </div>
-
-                <div className="w-full space-y-3">
-                    {filteredRows.map((r) => (
-                        <div
-                            key={r.id}
-                            className={`w-full rounded-[20px] border p-4 sm:p-5 flex items-center justify-between gap-4 transition-all relative shadow-sm ${selectedIds.includes(r.id)
-                                    ? "bg-sky-50 dark:bg-sky-500/[.06] border-sky-400"
-                                    : "bg-white dark:bg-[#111927] border-slate-200/80 dark:border-white/[.08] hover:border-sky-200 dark:hover:border-sky-500/20"
-                                }`}
-                        >
-                            <div className="shrink-0">
-                                <button
-                                    onClick={() => toggleSelect(r.id)}
-                                    className={`w-12 h-12 rounded-2xl border-2 flex items-center justify-center transition-all ${selectedIds.includes(r.id)
-                                            ? "bg-indigo-500 border-indigo-500"
-                                            : "border-slate-700 bg-black/40"
-                                        }`}
-                                >
-                                    {selectedIds.includes(r.id) && (
-                                        <span className="text-white text-2xl font-black">✓</span>
-                                    )}
-                                </button>
-                            </div>
-
-                            <div
-                                className="flex-1 min-w-[200px] max-w-[25%] overflow-hidden cursor-pointer"
-                                    onClick={() => openHistory(r)}
-                            >
-                                <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white truncate">
-                                    {r.tedarikci_firma}
-                                </h3>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold mt-1 line-clamp-1 break-all">
-                                    {r.aciklama || "---"}
-                                </p>
-                            </div>
-
-                            <div className="flex gap-4 shrink-0">
-                                <div className="bg-slate-50 dark:bg-[#0d141f] px-4 py-3 rounded-xl border border-slate-200 dark:border-white/[.08] text-center">
-                                    <div className="text-[10px] font-black text-indigo-500 mb-1 uppercase tracking-widest">
-                                        ÖDEME GÜNÜ
-                                    </div>
-                                    <div className="text-sm font-black text-slate-900 dark:text-white">
-                                        {formatTR(r.odeme_gunu)}
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="hidden lg:flex gap-4 border-l border-slate-200 dark:border-white/[.08] pl-4 shrink-0">
-                                <div className="min-w-[130px]">
-                                    <div className="text-[10px] font-black text-slate-600 uppercase tracking-tighter">
-                                        OLUŞTURAN
-                                    </div>
-                                    <div className="text-sm font-black text-slate-200 truncate max-w-[130px]">
-                                        {r.olusturan_kullanici}
-                                    </div>
-                                    <div className="text-[11px] text-slate-500 font-bold">
-                                        {formatTR(r.olusturulma_tarihi, true)}
-                                    </div>
-                                </div>
-
-                                {r.guncelleyen_kullanici && (
-                                    <div className="min-w-[180px] border-l border-slate-800/50 pl-6">
-                                        <div className="text-[10px] font-black text-indigo-500 uppercase tracking-tighter">
-                                            SON İŞLEM
-                                        </div>
-                                        <div className="text-sm font-black text-indigo-300">
-                                            {r.guncelleyen_kullanici}
-                                        </div>
-                                        <div className="text-[10px] font-black text-white bg-indigo-600/20 px-2 py-0.5 rounded inline-block mt-1">
-                                            {r.son_islem || "GÜNCELLEME"}
-                                        </div>
-                                        <div className="text-[11px] text-indigo-900 font-bold mt-1">
-                                            {formatTR(r.guncelleme_tarihi, true)}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-
-                            <div
-                                className="flex items-center gap-4 shrink-0"
-                                onClick={(e) => e.stopPropagation()}
-                            >
-                                <div
-                                    className={`px-6 py-4 rounded-[1.5rem] text-lg font-black uppercase shadow-2xl ${STATUS_MAP[r.durum].light}`}
-                                >
-                                    {STATUS_MAP[r.durum].icon} {STATUS_MAP[r.durum].label}
-                                </div>
-
-                                <div className="flex gap-1 bg-slate-100 dark:bg-[#0d141f] p-1.5 rounded-xl border border-slate-200 dark:border-white/[.08]">
-                                    {Object.entries(STATUS_MAP).map(([key, val]) => (
-                                        <button
-                                            key={key}
-                                            onClick={() => updateStatus(r.id, key)}
-                                            className={`w-9 h-9 rounded-lg flex items-center justify-center transition-all ${r.durum === key
-                                                    ? `${val.color} text-white scale-110 shadow-lg`
-                                                    : "hover:bg-slate-800 text-slate-700"
-                                                }`}
-                                        >
-                                            <span className="text-xl">{val.icon}</span>
-                                        </button>
-                                    ))}
-                                </div>
-
-                                <div className="flex gap-2 ml-4">
-                                    <button
-                                        onClick={(e) => openEdit(e, r)}
-                                        className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-white/[.05] text-slate-500 hover:bg-sky-600 hover:text-white transition-all flex items-center justify-center text-sm"
-                                    >
-                                        ✏️
-                                    </button>
-
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setConfirmDelete({
-                                                open: true,
-                                                id: r.id,
-                                                isBulk: false
-                                            });
-                                        }}
-                                        className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-white/[.05] text-slate-500 hover:bg-rose-600 hover:text-white transition-all flex items-center justify-center text-sm"
-                                    >
-                                        🗑️
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-
-                <AnimatePresence>
-                    {confirmDelete.open && (
-                        <div className="fixed inset-0 z-[11050] flex items-center justify-center p-8 bg-black/95 backdrop-blur-xl">
-                            <motion.div
-                                initial={{ scale: 0.9 }}
-                                animate={{ scale: 1 }}
-                                className="bg-slate-900 w-full max-w-lg rounded-[3rem] p-12 border-2 border-rose-900/30 text-center"
-                            >
-                                <div className="w-20 h-20 bg-rose-500/10 text-rose-500 rounded-full flex items-center justify-center text-4xl mx-auto mb-6">
-                                    ⚠️
-                                </div>
-
-                                <h2 className="text-3xl font-black text-white mb-4 uppercase italic">
-                                    {confirmDelete.isBulk
-                                        ? `${selectedIds.length} KAYIT SİLİNSİN Mİ?`
-                                        : "BU KAYIT SİLİNSİN Mİ?"}
-                                </h2>
-
-                                <p className="text-slate-400 font-bold uppercase tracking-tighter mb-8">
-                                    Bu işlem geri alınamaz.
-                                </p>
-
-                                <div className="flex flex-col gap-3">
-                                    <button
-                                        onClick={executeDelete}
-                                        className="w-full py-5 bg-rose-600 hover:bg-rose-500 text-white rounded-2xl font-black text-xl transition-all"
-                                    >
-                                        SİLMEYİ ONAYLA
-                                    </button>
-
-                                    <button
-                                        onClick={() =>
-                                            setConfirmDelete({
-                                                open: false,
-                                                id: null,
-                                                isBulk: false
-                                            })
-                                        }
-                                        className="w-full py-5 bg-slate-800 text-slate-400 rounded-2xl font-black text-xl"
-                                    >
-                                        VAZGEÇ
-                                    </button>
-                                </div>
-                            </motion.div>
-                        </div>
-                    )}
-                </AnimatePresence>
-
-                <AnimatePresence>
-                    {open && (
+                    {active && open && (
                         <div className="fixed inset-0 z-[11050] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
                             <motion.div
                                 initial={{ y: 100 }}
@@ -1540,7 +1202,7 @@ export default function Tahakkuk() {
 
                                     <LargeButton
                                         primary
-                                        onClick={handleSave}
+                                        onClick={()=>runBusy("Tahakkuk kaydediliyor…",handleSave)}
                                         disabled={saving || duplicateFirm}
                                     >
                                         {saving ? "İŞLENİYOR..." : editingId ? "GÜNCELLE" : "KAYDET"}
@@ -1551,6 +1213,6 @@ export default function Tahakkuk() {
                     )}
                 </AnimatePresence>
             </div>
-        </Layout>
+        </div>
     );
 }

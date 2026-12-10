@@ -7,7 +7,6 @@ import {
     Camera,
     CheckCircle2,
     Clock3,
-    FileImage,
     Headphones,
     ImagePlus,
     Loader2,

@@ -1,0 +1,16 @@
+.evora-lockup{display:inline-flex;align-items:center;justify-content:center;gap:9px;flex:none;line-height:1;color:#192c45;isolation:isolate;white-space:nowrap;vertical-align:middle}
+.dark .evora-lockup,[data-theme="dark"] .evora-lockup{color:#f2f7ff}
+.evora-lockup .evora-symbol{display:block!important;flex:none;width:38px;height:auto;aspect-ratio:1;overflow:visible;background:none!important;border:0!important;box-shadow:none!important}
+.evora-lockup .evora-word{display:block;width:auto;aspect-ratio:auto;background:none!important;mask:none!important;-webkit-mask:none!important;font:750 24px/1 "Segoe UI",Arial,sans-serif;letter-spacing:.08em;color:inherit;animation:evora-name-in .8s .24s both}
+.evora-lockup--hero{flex-direction:column;align-items:flex-start;gap:14px;color:inherit}
+.evora-lockup--hero .evora-symbol{width:clamp(135px,13vw,200px);margin-left:-13px;filter:drop-shadow(0 10px 22px #009bd426);animation:evora-drift 6s 1.6s ease-in-out infinite}
+.evora-lockup--hero .evora-word{font-size:clamp(64px,6.3vw,102px);letter-spacing:.105em;line-height:1.03;margin-left:-4px}
+.evora-ribbon{transform-box:fill-box;transform-origin:center;animation:evora-ribbon-in .95s cubic-bezier(.2,.8,.2,1) both}
+.evora-ribbon-mid{animation-delay:.17s}.evora-ribbon-fold{animation-delay:.32s}
+.evora-glint{animation:evora-glint 5.5s 1.3s infinite;opacity:0}
+.ets-v1-brand .evora-lockup{gap:8px}.ets-v1-brand .evora-symbol{width:34px}.ets-v1-brand .evora-word{font-size:22px;letter-spacing:.055em}
+@keyframes evora-ribbon-in{from{opacity:0;transform:translate(-14px,15px) scale(.91)}to{opacity:1;transform:translate(0,0) scale(1)}}
+@keyframes evora-name-in{from{opacity:0;transform:translateY(8px);clip-path:inset(0 100% 0 0)}to{opacity:1;transform:none;clip-path:inset(0)}}
+@keyframes evora-drift{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes evora-glint{0%,64%{transform:translateX(-100px) rotate(24deg);opacity:0}68%{opacity:.8}84%{transform:translateX(310px) rotate(24deg);opacity:.6}85%,100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.evora-lockup *{animation:none!important}.evora-glint{opacity:0!important}}

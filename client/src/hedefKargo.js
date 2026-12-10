@@ -1,11 +1,17 @@
-import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { supabase } from './supabaseClient';
 import { logAudit } from './services/operationsHub';
-import { AnimatePresence, motion } from 'framer-motion';
-import { FiArrowLeft, FiPlus, FiDownload, FiRefreshCw, FiSearch, FiCalendar, FiPackage, FiCheckCircle, FiClock, FiEdit3, FiTrash2, FiChevronLeft, FiChevronRight, FiZap, FiSliders, FiInbox, FiTruck, FiUser, FiMoreHorizontal, FiX, FiDatabase } from 'react-icons/fi';
+import { createPortal } from 'react-dom';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell } from 'recharts';
+import { EvoraLoading, evoraToast } from './EvoraFeedback';
+import EvoraConfirm from './EvoraConfirm';
+import useTabStore from './stores/tabStore';
+import { usePermissions } from './permissions/PermissionContext';
+import './evora-hedef-v38.css';
+import { FiArrowLeft, FiPlus, FiDownload, FiRefreshCw, FiSearch, FiCalendar, FiPackage, FiCheckCircle, FiClock, FiEdit3, FiTrash2, FiChevronLeft, FiChevronRight, FiZap, FiSliders, FiInbox, FiX } from 'react-icons/fi';
 
 const toInputDate = (date) => {
     const d = new Date(date);
@@ -24,15 +30,24 @@ const getLast7Range = () => {
     return { start: toInputDate(start), end: toInputDate(end) };
 };
 
-function HedefKargo() {
+function HedefKargo({tabId}) {
+    const activeTabId = useTabStore(s=>s.activeTabId);
+    const active = !tabId || tabId === activeTabId;
+    const {canUseAction} = usePermissions();
+    const allowed = (...actions) => { if(actions.every(a=>canUseAction('/hedef-kargo',a))) return true; evoraToast('warning','Bu işlem için yetkiniz yok.'); return false; };
+    const [busy,setBusy] = useState('');
+    const busyRef=useRef(false);
+    const [bulkConfirm,setBulkConfirm]=useState(false);
+    const runBusy=async(message,fn)=>{if(busyRef.current||loading||!active)return;busyRef.current=true;setBusy(message);try{await fn();}catch(error){console.error(error);evoraToast('error',error?.message||'İşlem tamamlanamadı.');}finally{busyRef.current=false;setBusy('');}};
+    const tableRef=useRef(null);
+    const [fitRows,setFitRows]=useState(8);
+    const [sizeMode,setSizeMode]=useState('auto');
     const navigate = useNavigate();
 
     const [kargoData, setKargoData] = useState([]);
     const [loading, setLoading] = useState(true);
     const [loadingCount, setLoadingCount] = useState(0);
 
-    const [toast, setToast] = useState(null);
-    const toastTimerRef = useRef(null);
 
     const [filterOpen, setFilterOpen] = useState(false);
     const [sheetMode, setSheetMode] = useState(null); // null | 'add' | 'edit'
@@ -40,18 +55,13 @@ function HedefKargo() {
     const [deletingItem, setDeletingItem] = useState(null);
     const [selectedIds, setSelectedIds] = useState(() => new Set());
     const [quickFilter, setQuickFilter] = useState('all');
-    const [isDarkMode, setIsDarkMode] = useState(() =>
-        typeof document !== 'undefined'
-            ? document.documentElement.classList.contains('dark')
-            : false
-    );
 
     const initialRange = useMemo(() => getLast7Range(), []);
     const [dateStart, setDateStart] = useState(initialRange.start);
     const [dateEnd, setDateEnd] = useState(initialRange.end);
     const [loadedRange, setLoadedRange] = useState(initialRange);
     const [page, setPage] = useState(1);
-    const pageSize = 100;
+    const pageSize = sizeMode==='auto'?fitRows:Number(sizeMode);
 
     const [filters, setFilters] = useState({
         __q: '',
@@ -90,50 +100,9 @@ function HedefKargo() {
         teslim_tarihi: ''
     });
 
-    const ui = {
-        panel:
-            'rounded-[24px] border border-slate-200/80 bg-white shadow-[0_12px_40px_rgba(15,23,42,0.055)] dark:border-white/[0.08] dark:bg-[#111927] dark:shadow-[0_16px_50px_rgba(0,0,0,0.28)]',
-        panelStrong:
-            'rounded-[26px] border border-slate-200/80 bg-white shadow-[0_16px_48px_rgba(15,23,42,0.06)] overflow-hidden dark:border-white/[0.08] dark:bg-[#111927] dark:shadow-[0_20px_60px_rgba(0,0,0,0.32)]',
-        input:
-            'h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm text-slate-900 outline-none transition focus:border-sky-400 focus:ring-4 focus:ring-sky-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:ring-sky-900/40',
-        buttonSecondary:
-            'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700 dark:hover:bg-slate-700',
-        buttonGhost:
-            'bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700',
-        title: 'text-slate-900 dark:text-slate-100',
-        text: 'text-slate-600 dark:text-slate-300',
-        muted: 'text-slate-500 dark:text-slate-400',
-        borderSoft: 'border-slate-100 dark:border-slate-800'
-    };
-
-    const showToast = useCallback((type, msg) => {
-        setToast({ type, msg });
-        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = setTimeout(() => setToast(null), 2600);
-    }, []);
-
-    useEffect(() => {
-        fetchData(initialRange.start, initialRange.end);
-
-        const syncTheme = () => {
-            setIsDarkMode(document.documentElement.classList.contains('dark'));
-        };
-
-        syncTheme();
-
-        const observer = new MutationObserver(syncTheme);
-        observer.observe(document.documentElement, {
-            attributes: true,
-            attributeFilter: ['class']
-        });
-
-        return () => {
-            if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-            observer.disconnect();
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    const showToast = useCallback((type,msg)=>evoraToast(type,msg), []);
+    useEffect(()=>{fetchData(initialRange.start,initialRange.end); // eslint-disable-next-line react-hooks/exhaustive-deps
+    },[]);
 
     const fetchData = async (startDate = dateStart, endDate = dateEnd) => {
         if (!startDate || !endDate) {
@@ -230,7 +199,6 @@ function HedefKargo() {
             );
         } catch (error) {
             console.error(error);
-            setKargoData([]);
             showToast('error', error.message || 'Veri alınamadı.');
         } finally {
             setLoading(false);
@@ -347,12 +315,15 @@ function HedefKargo() {
     const pagedData = useMemo(() => {
         const start = (page - 1) * pageSize;
         return filteredData.slice(start, start + pageSize);
-    }, [filteredData, page]);
+    }, [filteredData, page, pageSize]);
 
     useEffect(() => {
         if (page > totalPages) setPage(totalPages);
     }, [page, totalPages]);
 
+    useEffect(()=>setPage(1),[filters,quickFilter,pageSize]);
+    useEffect(()=>{if(tableRef.current)tableRef.current.scrollTop=0;},[page,pageSize]);
+    useLayoutEffect(()=>{if(!active)return;const el=tableRef.current;if(!el)return;const fit=()=>{if(!el.clientHeight)return;const header=el.querySelector('thead')?.getBoundingClientRect().height||36;setFitRows(Math.max(1,Math.min(100,Math.floor((el.clientHeight-header-2)/44))));};const ro=typeof ResizeObserver==='undefined'?null:new ResizeObserver(fit);ro?.observe(el);window.addEventListener('resize',fit);fit();return()=>{ro?.disconnect();window.removeEventListener('resize',fit);};},[active,loading]);
     const stats = useMemo(() => {
         const total = kargoData.length;
         const delivered = kargoData.filter((x) => !!x.teslim_tarihi).length;
@@ -394,8 +365,9 @@ function HedefKargo() {
     const clearSelection = () => setSelectedIds(new Set());
 
     const openAddSheet = () => {
+        if(!allowed('create'))return;
         setAddForm({
-            tarih: '',
+            tarih: getTodayKey(),
             gonderici: '',
             tedarikci: '',
             teslim_edilen_kisi: '',
@@ -407,6 +379,7 @@ function HedefKargo() {
     };
 
     const openEditSheet = (item) => {
+        if(!allowed('edit'))return;
         setEditingItem(item);
         setEditForm({
             tarih: item.tarih ?? '',
@@ -433,7 +406,7 @@ function HedefKargo() {
     }, []);
 
     const handleSave = async () => {
-        if (!editingItem?.id) return;
+        if (!editingItem?.id || !allowed('edit','save')) return;
 
         const updatableKeys = [
             'tarih',
@@ -472,10 +445,11 @@ function HedefKargo() {
         await logAudit('Hedef Kargo kaydını düzenledi', 'hedef_kargo', editingItem.id, editingItem, cleaned, '/hedef-kargo');
         showToast('success', 'Kayıt güncellendi.');
         closeSheet();
-        await fetchData();
+        await fetchData(loadedRange.start,loadedRange.end);
     };
 
     const handleAdd = async () => {
+        if(!allowed('create','save'))return;
         const cleanedForm = Object.fromEntries(
             Object.entries(addForm).map(([k, v]) => [k, v === '' ? null : v])
         );
@@ -501,18 +475,18 @@ function HedefKargo() {
         await logAudit('Hedef Kargo kaydı ekledi', 'hedef_kargo', data.id, null, data, '/hedef-kargo');
         showToast('success', 'Yeni kayıt eklendi.');
         closeSheet();
-        await fetchData();
+        await fetchData(loadedRange.start,loadedRange.end);
     };
 
-    const confirmDelete = (item) => setDeletingItem(item);
+    const confirmDelete = (item) => {if(allowed('delete'))setDeletingItem(item);};
 
     const handleDeleteConfirmed = async () => {
-        if (!deletingItem) return;
+        if (!deletingItem || !allowed('delete')) return;
 
-        const { error } = await supabase
+        const { data:deleted, error } = await supabase
             .from('hedef_kargo')
             .delete()
-            .eq('id', deletingItem.id);
+            .eq('id', deletingItem.id).select('id');
 
         if (error) {
             console.error('Silme hatası:', error);
@@ -520,6 +494,7 @@ function HedefKargo() {
             return;
         }
 
+        if(!deleted?.length){showToast('error','Kayıt silinmedi. Yetkiyi ve kayıt durumunu kontrol edin.');return;}
         setKargoData((prev) => prev.filter((item) => item.id !== deletingItem.id));
         setSelectedIds((prev) => {
             const next = new Set(prev);
@@ -529,18 +504,18 @@ function HedefKargo() {
         setDeletingItem(null);
         await logAudit('Hedef Kargo kaydını sildi', 'hedef_kargo', deletingItem.id, deletingItem, null, '/hedef-kargo');
         showToast('success', 'Kayıt silindi.');
-        await fetchData();
+        await fetchData(loadedRange.start,loadedRange.end);
     };
 
     const handleBulkDelete = async () => {
-        if (!selectedIds.size) return;
+        if (!selectedIds.size || !allowed('bulk','delete')) return;
 
         const ids = Array.from(selectedIds);
 
-        const { error } = await supabase
+        const { data:deleted, error } = await supabase
             .from('hedef_kargo')
             .delete()
-            .in('id', ids);
+            .in('id', ids).select('id');
 
         if (error) {
             console.error('Toplu silme hatası:', error);
@@ -548,13 +523,16 @@ function HedefKargo() {
             return;
         }
 
-        setKargoData((prev) => prev.filter((r) => !selectedIds.has(r.id)));
+        const removed=new Set((deleted||[]).map(r=>r.id));
+        if(!removed.size){showToast('error','Hiçbir kayıt silinmedi.');return;}
+        setKargoData(prev=>prev.filter(r=>!removed.has(r.id)));
         clearSelection();
-        showToast('success', `${ids.length} kayıt silindi.`);
-        await fetchData();
+        showToast(removed.size===ids.length?'success':'warning', `${removed.size} / ${ids.length} kayıt silindi.`);
+        await fetchData(loadedRange.start,loadedRange.end);
     };
 
     const exportToExcel = async () => {
+        if(!allowed('export'))return;
         if (!filteredData.length) {
             showToast('error', 'Excel için dışa aktarılacak kayıt bulunamadı.');
             return;
@@ -882,696 +860,28 @@ function HedefKargo() {
         [kargoData]
     );
 
-    return (
-        <div
-            className="
-                min-h-screen
-                bg-[linear-gradient(180deg,#f8fafc_0%,#f1f5f9_100%)]
-                text-slate-900
-                dark:bg-[linear-gradient(180deg,#07101b_0%,#0b1220_100%)]
-                dark:text-slate-100
-            "
-        >
-            <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-                <div className="absolute -top-20 left-1/2 h-[30rem] w-[30rem] -translate-x-1/2 rounded-full bg-cyan-400/10 blur-3xl dark:bg-cyan-500/10" />
-                <div className="absolute top-20 -left-20 h-72 w-72 rounded-full bg-sky-500/10 blur-3xl dark:bg-sky-400/10" />
-                <div className="absolute bottom-10 right-0 h-80 w-80 rounded-full bg-cyan-400/10 blur-3xl dark:bg-cyan-300/10" />
-            </div>
-
-            <div className="mx-auto w-full max-w-none px-4 py-6 md:px-6 md:py-8">
-                <motion.header initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .42, ease: 'easeOut' }} className={ui.panelStrong}>
-                    <div className="relative overflow-hidden px-5 py-5 md:px-6 md:py-6">
-                        <div className="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-sky-400/10 blur-3xl" />
-                        <div className="pointer-events-none absolute right-32 top-10 h-28 w-28 rounded-full bg-cyan-400/10 blur-2xl" />
-
-                        <div className="relative flex flex-col gap-5 2xl:flex-row 2xl:items-center 2xl:justify-between">
-                            <div className="flex min-w-0 items-start gap-4">
-                                <motion.div whileHover={{ rotate: -5, scale: 1.04 }} className="relative grid h-14 w-14 shrink-0 place-items-center rounded-[18px] bg-gradient-to-br from-sky-600 to-cyan-500 text-xl text-white shadow-[0_12px_28px_rgba(14,165,233,.25)]">
-                                    <FiPackage />
-                                    <span className="absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-400 dark:border-[#111927]" />
-                                </motion.div>
-                                <div className="min-w-0">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span className="rounded-full border border-sky-100 bg-sky-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-[.16em] text-sky-700 dark:border-sky-400/15 dark:bg-sky-500/10 dark:text-sky-300">Operasyon Merkezi</span>
-                                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-400"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Canlı veri görünümü</span>
-                                    </div>
-                                    <h1 className={`mt-2 text-2xl font-black tracking-tight md:text-3xl ${ui.title}`}>Hedef Kargo</h1>
-                                    <p className={`mt-1 max-w-2xl text-sm leading-6 ${ui.muted}`}>Kargo hareketlerini hızlıca ara, filtrele, düzenle ve teslim durumlarını tek ekrandan yönet.</p>
-                                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] font-bold text-slate-400">
-                                        <span className="inline-flex items-center gap-1.5"><FiCalendar className="text-sky-500" /> {formatDate(loadedRange.start)} – {formatDate(loadedRange.end)}</span>
-                                        <span className="inline-flex items-center gap-1.5"><FiDatabase className="text-cyan-500" /> {kargoData.length.toLocaleString('tr-TR')} kayıt yüklü</span>
-                                        <span className="inline-flex items-center gap-1.5"><FiClock className="text-emerald-500" /> İlk açılış: son 7 gün</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2">
-                                <ActionButton onClick={() => navigate('/anasayfa')} label="Anasayfa" icon={<FiArrowLeft />} tone="secondary" />
-                                <ActionButton onClick={() => fetchData(dateStart, dateEnd)} label="Yenile" icon={<FiRefreshCw className={loading ? 'animate-spin' : ''} />} tone="ghost" />
-                                <ActionButton onClick={exportToExcel} label="Excel" icon={<FiDownload />} tone="secondary" />
-                                <ActionButton onClick={openAddSheet} label="Yeni Kayıt" icon={<FiPlus />} tone="primary" />
-                            </div>
-                        </div>
-
-                        <div className="relative mt-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-                            <StatCard title="Toplam Kayıt" value={stats.total} emoji={<FiPackage />} subtitle="Yüklenen dönemde" active={quickFilter === 'all'} onClick={() => setQuickFilter('all')} />
-                            <StatCard title="Bugün Eklenen" value={stats.addedToday} emoji={<FiZap />} subtitle="Bugünkü girişler" active={quickFilter === 'today'} onClick={() => setQuickFilter((prev) => (prev === 'today' ? 'all' : 'today'))} />
-                            <StatCard title="Teslim Edilen" value={stats.delivered} emoji={<FiCheckCircle />} subtitle="Tamamlanan teslimatlar" active={quickFilter === 'delivered'} onClick={() => setQuickFilter((prev) => (prev === 'delivered' ? 'all' : 'delivered'))} />
-                            <StatCard title="Bekleyen" value={stats.pending} emoji={<FiClock />} subtitle="Durum tarihi girilmemiş" active={quickFilter === 'pending'} onClick={() => setQuickFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))} />
-                            <RateCard title="Teslim Oranı" value={stats.deliveryRate} subtitle={`${stats.delivered.toLocaleString('tr-TR')} / ${stats.total.toLocaleString('tr-TR')} tamamlandı`} />
-                        </div>
-                    </div>
-                </motion.header>
-
-                <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .35 }} className={`mt-5 p-4 md:p-5 ${ui.panel}`}>
-                    <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-                        <div>
-                            <div className="flex items-center gap-2 text-sm font-black text-slate-900 dark:text-white"><FiCalendar className="text-sky-500" /> Tarih Aralığı</div>
-                            <p className={`mt-1 text-xs ${ui.muted}`}>Ekran ilk açıldığında son 7 günü otomatik getirir. Daha eski kayıtlar için istediğin aralığı seçebilirsin.</p>
-                        </div>
-                        <div className="flex flex-wrap items-end gap-2">
-                            <label className="text-[11px] font-bold text-slate-500">Durum Tarihi Başlangıç<input type="date" value={dateStart} onChange={(e) => setDateStart(e.target.value)} className={`${ui.input} mt-1 min-w-[170px]`} /></label>
-                            <label className="text-[11px] font-bold text-slate-500">Durum Tarihi Bitiş<input type="date" value={dateEnd} onChange={(e) => setDateEnd(e.target.value)} className={`${ui.input} mt-1 min-w-[170px]`} /></label>
-                            <motion.button whileHover={{ y: -2 }} whileTap={{ scale: .98 }} onClick={() => fetchData(dateStart, dateEnd)} className="inline-flex h-12 items-center gap-2 rounded-2xl bg-gradient-to-r from-sky-600 to-cyan-500 px-5 text-sm font-black text-white shadow-lg shadow-sky-600/20"><FiZap /> Verileri Getir</motion.button>
-                        </div>
-                    </div>
-                    <div className="mt-4 flex flex-wrap gap-2">
-                        {[['today','Bugün'],['7d','Son 7 Gün'],['30d','Son 30 Gün'],['month','Bu Ay']].map(([key,label]) => (
-                            <button key={key} onClick={() => applyPreset(key)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black text-slate-600 transition hover:-translate-y-0.5 hover:border-sky-300 hover:text-sky-600 dark:border-white/10 dark:bg-slate-800 dark:text-slate-300">{label}</button>
-                        ))}
-                    </div>
-                </motion.section>
-
-                <section className={`mt-5 p-4 md:p-5 ${ui.panel}`}>
-                    <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-                        <div className="flex flex-1 flex-col gap-3 lg:flex-row">
-                            <div className="relative min-w-[260px] flex-1">
-                                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500">
-                                    <FiSearch />
-                                </span>
-                                <input
-                                    value={filters.__q}
-                                    onChange={(e) => { setFilters((f) => ({ ...f, __q: e.target.value })); setPage(1); }}
-                                    className={`${ui.input} bg-white/90 pl-11 pr-4 dark:bg-slate-800/90`}
-                                    placeholder="Gönderici, tedarikçi, kişi veya tarihe göre ara..."
-                                />
-                            </div>
-
-                            <button
-                                onClick={() => setFilterOpen(true)}
-                                className={`inline-flex h-12 items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold transition ${ui.buttonSecondary}`}
-                            >
-                                Filtreler
-                                {activeFilterCount > 0 && (
-                                    <span className="rounded-full bg-sky-600 px-2 py-0.5 text-[11px] font-bold text-white">
-                                        {activeFilterCount}
-                                    </span>
-                                )}
-                            </button>
-
-                            <button
-                                onClick={clearFilters}
-                                className={`inline-flex h-12 items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold transition ${ui.buttonGhost}`}
-                            >
-                                Filtreleri Temizle
-                            </button>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                            <InfoPill label="Görünen Kayıt" value={filteredData.length} />
-                            <InfoPill label="Seçili" value={selectedCount} />
-
-                            {selectedCount > 0 && (
-                                <>
-                                    <button
-                                        onClick={clearSelection}
-                                        className={`inline-flex h-11 items-center justify-center rounded-2xl px-4 text-sm font-semibold ${ui.buttonSecondary}`}
-                                    >
-                                        Seçimi Temizle
-                                    </button>
-                                    <button
-                                        onClick={handleBulkDelete}
-                                        className="inline-flex h-11 items-center justify-center rounded-2xl bg-gradient-to-r from-rose-600 to-rose-700 px-4 text-sm font-semibold text-white shadow-lg shadow-rose-600/20 hover:from-rose-500 hover:to-rose-600"
-                                    >
-                                        Seçilenleri Sil
-                                    </button>
-                                </>
-                            )}
-                        </div>
-                    </div>
-
-                    {activeChips.length > 0 && (
-                        <div className="mt-4 flex flex-wrap gap-2">
-                            {activeChips.map((chip) => (
-                                <button
-                                    key={`${chip.type}-${chip.key}-${chip.val}`}
-                                    onClick={() => {
-                                        if (chip.key === 'quickFilter') setQuickFilter('all');
-                                        else if (chip.key === '__q') setFilters((f) => ({ ...f, __q: '' }));
-                                        else setFilters((f) => ({ ...f, [chip.key]: '' }));
-                                    }}
-                                    className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300 dark:hover:bg-sky-500/15"
-                                >
-                                    <span>
-                                        {chip.key === '__q'
-                                            ? 'Arama'
-                                            : chip.key === 'quickFilter'
-                                                ? 'Hızlı Filtre'
-                                                : fieldLabels[chip.key]}
-                                    </span>
-                                    <span className="max-w-[180px] truncate">{chip.val}</span>
-                                    <span>✕</span>
-                                </button>
-                            ))}
-                        </div>
-                    )}
-                </section>
-
-                <section className={`mt-5 overflow-hidden ${ui.panel}`}>
-                    <div className={`flex flex-col gap-3 border-b px-4 py-4 md:flex-row md:items-center md:justify-between md:px-5 ${ui.borderSoft}`}>
-                        <div className="flex items-center gap-3">
-                            <span className="grid h-10 w-10 place-items-center rounded-xl bg-slate-950 text-white shadow-lg dark:bg-white dark:text-slate-950"><FiInbox /></span>
-                            <div><h2 className={`text-base font-black ${ui.title}`}>Kargo Kayıtları</h2><p className={`mt-0.5 text-xs ${ui.muted}`}>{filteredData.length.toLocaleString('tr-TR')} sonuç • satır seçebilir, düzenleyebilir veya silebilirsin.</p></div>
-                        </div>
-                        <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-bold text-slate-500 dark:bg-white/5 dark:text-slate-400"><FiSliders className="text-sky-500" /> 100 kayıt / sayfa <span className="h-1 w-1 rounded-full bg-slate-300" /> Toplam sınırı yok</div>
-                    </div>
-
-                    <AnimatePresence>
-                        {loading && (
-                            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mx-4 mt-4 overflow-hidden rounded-[20px] border border-sky-200/80 bg-gradient-to-r from-sky-50 via-white to-cyan-50 p-4 shadow-[0_10px_30px_rgba(14,165,233,.08)] dark:border-sky-400/15 dark:from-sky-500/[.08] dark:via-[#111927] dark:to-cyan-500/[.06]">
-                                <div className="flex items-center gap-4">
-                                    <div className="relative h-14 w-14 shrink-0">
-                                        <motion.div animate={{ y: [0, -5, 0], rotate: [0, -3, 3, 0] }} transition={{ duration: 1.35, repeat: Infinity }} className="absolute inset-0 grid place-items-center rounded-2xl bg-gradient-to-br from-sky-600 to-cyan-500 text-xl text-white shadow-lg shadow-sky-500/20"><FiPackage /></motion.div>
-                                        <motion.span animate={{ x: [0, 16, 0], opacity: [.2, 1, .2] }} transition={{ duration: 1.3, repeat: Infinity }} className="absolute -right-3 top-2 h-2 w-2 rounded-full bg-cyan-400" />
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div>
-                                                <div className="text-sm font-black text-slate-900 dark:text-white">Kargo kayıtları hazırlanıyor…</div>
-                                                <div className="mt-1 text-xs font-medium text-slate-500 dark:text-slate-400">Seçili tarih aralığı okunuyor ve tablo görünümü hazırlanıyor.</div>
-                                            </div>
-                                            <motion.div key={loadingCount} initial={{ scale: .8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="rounded-full border border-sky-200 bg-white px-3 py-1.5 text-xs font-black text-sky-700 shadow-sm dark:border-sky-400/15 dark:bg-white/5 dark:text-sky-300">{loadingCount.toLocaleString('tr-TR')} kayıt bulundu</motion.div>
-                                        </div>
-                                        <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-white/5">
-                                            <motion.div className="h-full w-1/3 rounded-full bg-gradient-to-r from-sky-600 via-cyan-400 to-sky-500" animate={{ x: ['-100%', '300%'] }} transition={{ duration: 1.25, repeat: Infinity, ease: 'easeInOut' }} />
-                                        </div>
-                                    </div>
-                                </div>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
-
-                    <div className="mx-3 mt-3 flex flex-col gap-3 rounded-[18px] border border-sky-100 bg-gradient-to-r from-sky-50/90 via-white to-cyan-50/70 px-4 py-3 shadow-sm dark:border-sky-400/10 dark:from-sky-500/[.07] dark:via-white/[.025] dark:to-cyan-500/[.05] md:flex-row md:items-center md:justify-between">
-                        <div className="flex items-center gap-3">
-                            <div className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-sky-600 to-cyan-500 text-white shadow-lg shadow-sky-500/20">{quickFilter === 'pending' ? <FiClock /> : quickFilter === 'delivered' ? <FiCheckCircle /> : quickFilter === 'today' ? <FiZap /> : <FiPackage />}</div>
-                            <div><div className="text-xs font-black uppercase tracking-[.12em] text-sky-600 dark:text-sky-300">Aktif görünüm</div><div className="mt-0.5 text-sm font-black text-slate-800 dark:text-white">{quickFilter === 'pending' ? 'Bekleyen kargolar' : quickFilter === 'delivered' ? 'Teslim edilen kargolar' : quickFilter === 'today' ? 'Bugün eklenen kargolar' : 'Tüm kargolar'} <span className="ml-1 text-slate-400">• {filteredData.length.toLocaleString('tr-TR')} kayıt</span></div></div>
-                        </div>
-                        {activeFilterCount > 0 && <button onClick={clearFilters} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black text-slate-600 transition hover:border-sky-200 hover:text-sky-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"><FiX /> Tüm filtreleri temizle</button>}
-                    </div>
-
-                    <div className="mx-3 mb-3 mt-3 overflow-hidden rounded-[20px] border border-slate-200/80 bg-white dark:border-white/[0.08] dark:bg-[#0d1521]">
-                    <div className="overflow-x-auto">
-                        <table className="min-w-[1080px] w-full border-separate border-spacing-0 text-sm">
-                            <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xl dark:bg-[#0f1825]/95">
-                                <tr>
-                                    <Th>
-                                        <label className="inline-flex cursor-pointer items-center gap-2">
-                                            <input
-                                                type="checkbox"
-                                                checked={isAllVisibleSelected}
-                                                onChange={toggleSelectAllVisible}
-                                                className="h-4 w-4 rounded border-slate-300 bg-white accent-sky-600 dark:border-slate-600 dark:bg-slate-800"
-                                            />
-                                            Seç
-                                        </label>
-                                    </Th>
-                                    <Th>Tarih</Th>
-                                    <Th>Gönderici</Th>
-                                    <Th>Tedarikçi</Th>
-                                    <Th>Teslim Edilen Kişi</Th>
-                                    <Th>Durum</Th>
-                                    <Th center>İşlemler</Th>
-                                </tr>
-                            </thead>
-
-                            <tbody>
-                                {loading && <SkeletonRows rows={8} cols={7} />}
-
-                                {!loading &&
-                                    pagedData.map((item, index) => (
-                                        <motion.tr
-                                            layout
-                                            initial={{ opacity: 0, y: 8 }}
-                                            animate={{ opacity: 1, y: 0 }}
-                                            transition={{ duration: .22, delay: Math.min(index * .012, .18) }}
-                                            key={item.id}
-                                            className={`group relative transition-all duration-200 hover:bg-sky-50/70 dark:hover:bg-sky-500/[.055] ${selectedIds.has(item.id) ? 'bg-sky-50/90 dark:bg-sky-500/[.08]' : 'bg-white dark:bg-transparent'}`}
-                                        >
-                                            <Td>
-                                                <input
-                                                    type="checkbox"
-                                                    checked={selectedIds.has(item.id)}
-                                                    onChange={() => toggleSelectOne(item.id)}
-                                                    className="h-4 w-4 rounded border-slate-300 bg-white accent-sky-600 dark:border-slate-600 dark:bg-slate-800"
-                                                />
-                                            </Td>
-
-                                            <Td><div className="flex items-center gap-2.5"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-500 transition group-hover:bg-sky-100 group-hover:text-sky-600 dark:bg-white/5 dark:text-slate-400 dark:group-hover:bg-sky-500/10 dark:group-hover:text-sky-300"><FiCalendar /></span><div><div className="flex items-center gap-2"><span className="whitespace-nowrap text-xs font-black text-slate-700 dark:text-slate-200">{formatDate(item.tarih)}</span>{isAddedToday(item) && <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-cyan-700 ring-1 ring-cyan-100 dark:bg-cyan-500/10 dark:text-cyan-300 dark:ring-cyan-400/10">Bugün</span>}</div><div className="mt-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Kayıt tarihi</div></div></div></Td>
-
-                                            <Td><div className="flex items-center gap-2.5"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-sky-50 to-cyan-50 text-xs font-black text-sky-700 ring-1 ring-sky-100 dark:from-sky-500/10 dark:to-cyan-500/10 dark:text-sky-300 dark:ring-sky-400/10">{(item.gonderici || '?').trim().slice(0,1).toLocaleUpperCase('tr')}</span><div className="min-w-0"><div className="max-w-[220px] truncate font-black text-slate-800 dark:text-slate-100">{item.gonderici || '-'}</div><div className="mt-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Gönderici</div></div></div></Td>
-
-                                            <Td><div className="max-w-[240px] truncate font-semibold text-slate-700 dark:text-slate-200">{item.tedarikci || '-'}</div><div className="mt-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Tedarikçi</div></Td>
-                                            <Td><div className="flex items-center gap-2"><span className="grid h-7 w-7 place-items-center rounded-lg bg-slate-100 text-slate-400 dark:bg-white/5"><FiUser size={13}/></span><span className="max-w-[200px] truncate font-semibold text-slate-700 dark:text-slate-200">{item.teslim_edilen_kisi || '-'}</span></div></Td>
-
-                                            <Td>
-                                                {item.teslim_tarihi ? (
-                                                    <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-                                                        <FiCheckCircle /> {formatDate(item.teslim_tarihi)}
-                                                    </span>
-                                                ) : (
-                                                    <div>
-                                                        <span className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-                                                            <FiClock /> Bekleyen
-                                                        </span>
-                                                        {item.beklenen_teslim_tarihi && (
-                                                            <div className="mt-1.5 text-[10px] font-bold text-slate-400">
-                                                                Beklenen: {formatDate(item.beklenen_teslim_tarihi)}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                )}
-                                            </Td>
-
-                                            <Td center>
-                                                <div className="flex items-center justify-center gap-1.5 opacity-80 transition group-hover:opacity-100">
-                                                    <motion.button whileHover={{ y: -2, scale: 1.04 }} whileTap={{ scale: .94 }} title="Kaydı düzenle" onClick={() => openEditSheet(item)} className="group/edit grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:border-sky-200 hover:bg-sky-50 hover:text-sky-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:border-sky-400/20 dark:hover:bg-sky-500/10 dark:hover:text-sky-300"><FiEdit3 /></motion.button>
-                                                    <motion.button whileHover={{ y: -2, scale: 1.04 }} whileTap={{ scale: .94 }} title="Kaydı sil" onClick={() => confirmDelete(item)} className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-400 shadow-sm transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-400 dark:hover:border-rose-400/20 dark:hover:bg-rose-500/10 dark:hover:text-rose-300"><FiTrash2 /></motion.button>
-                                                </div>
-                                            </Td>
-                                        </motion.tr>
-                                    ))}
-
-                                {!loading && filteredData.length === 0 && (
-                                    <tr>
-                                        <td colSpan={7} className="px-4 py-16 text-center">
-                                            <div className="mx-auto max-w-md">
-                                                <div className="mx-auto grid h-16 w-16 place-items-center rounded-3xl bg-gradient-to-br from-sky-600 to-cyan-600 text-2xl text-white shadow-lg shadow-sky-600/20"><FiSearch />
-                                                </div>
-                                                <h3 className={`mt-4 text-lg font-bold ${ui.title}`}>Kayıt bulunamadı</h3>
-                                                <p className={`mt-2 text-sm ${ui.muted}`}>
-                                                    Filtreleri temizle veya yeni bir kayıt ekle.
-                                                </p>
-                                                <div className="mt-5 flex items-center justify-center gap-2">
-                                                    <button
-                                                        onClick={clearFilters}
-                                                        className={`rounded-2xl px-4 py-2.5 text-sm font-semibold ${ui.buttonSecondary}`}
-                                                    >
-                                                        Filtreleri Temizle
-                                                    </button>
-                                                    <button
-                                                        onClick={openAddSheet}
-                                                        className="rounded-2xl bg-gradient-to-r from-sky-600 to-cyan-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-sky-600/20 hover:from-sky-500 hover:to-cyan-500"
-                                                    >
-                                                        Yeni Kayıt
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                    </div>
-                    {!loading && filteredData.length > 0 && (
-                        <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
-                            <div className="text-xs font-bold text-slate-500">Toplam {filteredData.length.toLocaleString('tr-TR')} kayıt • Sayfa {page} / {totalPages} • Sayfada en fazla {pageSize}</div>
-                            <div className="flex items-center gap-2">
-                                <motion.button whileTap={{ scale: .94 }} disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-sky-300 disabled:opacity-30 dark:border-white/10 dark:bg-slate-800"><FiChevronLeft /></motion.button>
-                                <span className="min-w-[72px] text-center text-xs font-black text-slate-700 dark:text-slate-200">{page} / {totalPages}</span>
-                                <motion.button whileTap={{ scale: .94 }} disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-sky-300 disabled:opacity-30 dark:border-white/10 dark:bg-slate-800"><FiChevronRight /></motion.button>
-                            </div>
-                        </div>
-                    )}
-                </section>
-            </div>
-
-            <FilterDrawer
-                open={filterOpen}
-                onClose={() => setFilterOpen(false)}
-                filters={filters}
-                onChange={handleFilterChange}
-                onClear={clearFilters}
-                uniqueValues={uniqueValues}
-            />
-
-            <Sheet
-                open={sheetMode === 'add' || sheetMode === 'edit'}
-                title={sheetMode === 'edit' ? 'Kayıt Düzenle' : 'Yeni Kayıt Ekle'}
-                description={sheetMode === 'edit' ? 'Seçilen kargo kaydını güncelle.' : 'Yeni kargo kaydı oluştur.'}
-                onClose={closeSheet}
-            >
-                {sheetMode === 'edit' && (
-                    <FormGrid
-                        form={editForm}
-                        onChange={handleEditFormChange}
-                        onCancel={closeSheet}
-                        onSubmit={handleSave}
-                        submitLabel="Kaydet"
-                        tone="success"
-                    />
-                )}
-
-                {sheetMode === 'add' && (
-                    <FormGrid
-                        form={addForm}
-                        onChange={handleAddFormChange}
-                        onCancel={closeSheet}
-                        onSubmit={handleAdd}
-                        submitLabel="Kaydet"
-                        tone="primary"
-                    />
-                )}
-            </Sheet>
-
-            {deletingItem && (
-                <DeleteModal
-                    onCancel={() => setDeletingItem(null)}
-                    onConfirm={handleDeleteConfirmed}
-                />
-            )}
-
-            <Toast toast={toast} />
-        </div>
-    );
+    const fmt=n=>Number(n||0).toLocaleString('tr-TR');
+    const shortDate=v=>v?String(v).slice(0,10).split('-').reverse().join('.'): '—';
+    const trend=useMemo(()=>{const map=new Map();kargoData.forEach(r=>{const d=String(r.teslim_tarihi||'').slice(0,10);if(d&&d>=loadedRange.start&&d<=loadedRange.end)map.set(d,(map.get(d)||0)+1);});return [...map].sort((a,b)=>a[0].localeCompare(b[0])).map(([date,count])=>({date,label:date.slice(8,10)+'.'+date.slice(5,7),count}));},[kargoData,loadedRange]);
+    const distribution=[{name:'Teslim edilen',count:stats.delivered,color:'#239e83'},{name:'Bekleyen',count:stats.pending,color:'#d9a444'}].filter(x=>x.count>0);
+    const tooltipStyle={background:'var(--ev-surface)',border:'1px solid var(--ev-line)',color:'var(--ev-text)',borderRadius:8};
+    const fieldNames=Object.entries(fieldLabels);
+    const disabled=loading||!!busy;
+    return <div className="evora-workspace ev38">
+        {active&&(loading||busy)&&!sheetMode&&<EvoraLoading message={busy||'Hedef Kargo yükleniyor…'} detail={loading?`${fmt(loadingCount)} satır okundu.`:'Lütfen bekleyin.'}/>}
+        {active&&deletingItem&&!busy&&<EvoraConfirm title="Kayıt silinsin mi?" message={`${deletingItem.gonderici||'Seçilen'} kaydı kalıcı olarak silinecek.`} danger confirmLabel="Sil" onCancel={()=>setDeletingItem(null)} onConfirm={()=>runBusy('Kayıt siliniyor…',handleDeleteConfirmed)}/>}
+        {active&&bulkConfirm&&<EvoraConfirm title="Seçilen kayıtlar silinsin mi?" message={`${selectedCount} seçili kayıt (diğer sayfalardakiler dahil) kalıcı olarak silinecek.`} danger confirmLabel="Seçilenleri sil" onCancel={()=>setBulkConfirm(false)} onConfirm={()=>{setBulkConfirm(false);runBusy('Kayıtlar siliniyor…',handleBulkDelete);}}/>}
+        <header className="ev38-head"><div><div className="evora-eyebrow">EVORA / KARGO OPERASYONLARI</div><h1>Hedef Kargo</h1><p>Gönderi ve teslimat hareketlerini takip edin.</p></div><div className="ev38-actions"><button className="evora-btn evora-btn--ghost" onClick={()=>navigate('/app/anasayfa')}><FiArrowLeft/> Genel bakış</button><button className="evora-btn" disabled={disabled} onClick={()=>fetchData(dateStart,dateEnd)}><FiRefreshCw/> Yenile</button><button className="evora-btn" data-permission-action="export" disabled={disabled||!filteredData.length} onClick={()=>runBusy('Excel raporu hazırlanıyor…',exportToExcel)}><FiDownload/> Excel</button><button className="evora-btn evora-btn--primary" data-permission-action="create" disabled={disabled} onClick={openAddSheet}><FiPlus/> Yeni kayıt</button></div></header>
+        <section className="ev38-range"><div className="ev38-range-title"><FiCalendar/><strong>Durum tarihi</strong></div><label><span>Başlangıç</span><input aria-label="Başlangıç tarihi" className="evora-field" type="date" value={dateStart} onChange={e=>setDateStart(e.target.value)}/></label><label><span>Bitiş</span><input aria-label="Bitiş tarihi" className="evora-field" type="date" value={dateEnd} onChange={e=>setDateEnd(e.target.value)}/></label><div className="ev38-actions ev38-presets">{[['today','Bugün'],['7d','Son 7 gün'],['30d','Son 30 gün'],['month','Bu ay']].map(([key,label])=><button key={key} className="evora-btn" disabled={disabled} onClick={()=>applyPreset(key)}>{label}</button>)}</div><button className="evora-btn evora-btn--primary" disabled={disabled} onClick={()=>fetchData(dateStart,dateEnd)}>Verileri getir</button></section>
+        <div className="ev38-metrics">{[['all','Toplam kayıt',stats.total,FiPackage],['today','Bugün eklenen',stats.addedToday,FiZap],['delivered','Teslim edilen',stats.delivered,FiCheckCircle],['pending','Bekleyen',stats.pending,FiClock]].map(([key,label,value,Icon])=><button key={key} type="button" data-permission-ignore="true" className={quickFilter===key?'is-active':''} aria-pressed={quickFilter===key} onClick={()=>setQuickFilter(p=>p===key?'all':key)}><Icon/><span>{label}<strong>{fmt(value)}</strong></span></button>)}<div className="ev38-rate"><span>Teslim oranı<strong>%{stats.deliveryRate}</strong></span><div><i style={{width:`${stats.deliveryRate}%`}}/></div></div></div>
+        <div className="ev38-charts"><section className="ev38-chart"><header><div><h2>Günlük teslimatlar</h2><p>Seçilen durum tarihi aralığı</p></div><span className="ev38-muted">{trend.length} kayıt günü</span></header><div className="ev38-chart-body">{active&&trend.length?<ResponsiveContainer width="100%" height="100%"><BarChart data={trend} margin={{top:5,right:8,left:0,bottom:0}}><CartesianGrid vertical={false} stroke="var(--ev-line)" strokeDasharray="3 4"/><XAxis dataKey="label" tick={{fontSize:11,fill:'var(--ev-muted)'}} minTickGap={12} axisLine={false} tickLine={false}/><YAxis width={38} tick={{fontSize:11,fill:'var(--ev-muted)'}} allowDecimals={false} tickCount={4} axisLine={false} tickLine={false}/><Tooltip labelFormatter={(_,payload)=>payload?.[0]?.payload?.date||''} contentStyle={tooltipStyle}/><Bar dataKey="count" name="Teslimat" fill="#3286df" radius={[4,4,0,0]} maxBarSize={34} isAnimationActive={false}/></BarChart></ResponsiveContainer>:<span className="ev38-chart-empty">Teslimat kaydı yok</span>}</div></section><section className="ev38-chart"><header><div><h2>Teslimat dağılımı</h2><p>Yüklenen kayıtlar · bekleyenler dahil</p></div></header><div className="ev38-distribution"><div className="ev38-chart-body">{active&&distribution.length?<ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={distribution} dataKey="count" nameKey="name" innerRadius="58%" outerRadius="88%" paddingAngle={distribution.length>1?2:0} stroke="none" isAnimationActive={false}>{distribution.map(x=><Cell key={x.name} fill={x.color}/>)}</Pie><Tooltip contentStyle={tooltipStyle}/></PieChart></ResponsiveContainer>:<span className="ev38-chart-empty">Kayıt yok</span>}</div><div className="ev38-status-legend">{[['Teslim edilen',stats.delivered,'#239e83'],['Bekleyen',stats.pending,'#d9a444']].map(([label,count,color])=><button key={label} data-permission-ignore="true" onClick={()=>setQuickFilter(label==='Bekleyen'?'pending':'delivered')}><i style={{background:color}}/><span>{label}</span><strong>{fmt(count)}</strong><small>%{stats.total?Math.round(count/stats.total*100):0}</small></button>)}</div></div></section></div>
+        <section className="ev38-records"><div className="ev38-toolbar"><div className="ev38-search"><FiSearch/><input className="evora-field" aria-label="Kargo kayıtlarında ara" name="__q" value={filters.__q} onChange={handleFilterChange} placeholder="Gönderici, tedarikçi, teslim alan veya tarih ara…"/></div><button className="evora-btn" onClick={()=>setFilterOpen(true)}><FiSliders/> Filtreler {activeFilterCount?`(${activeFilterCount})`:''}</button>{activeFilterCount>0&&<button className="evora-btn" onClick={clearFilters}><FiX/> Temizle</button>}{selectedCount>0&&<><button className="evora-btn" onClick={clearSelection}>{selectedCount} seçili · Temizle</button><button className="evora-btn evora-btn--danger" data-permission-action="bulk" disabled={disabled} onClick={()=>{if(allowed('bulk','delete'))setBulkConfirm(true);}}><FiTrash2/> Seçilenleri sil</button></>}</div>
+        <div className="ev38-range-note">{shortDate(loadedRange.start)} – {shortDate(loadedRange.end)} · Bekleyenler tarih aralığından bağımsız · Bugün eklenenler dahil {activeChips.length>0&&<span> · {activeChips.length} aktif filtre</span>}</div>
+        <div className="ev38-scroll" ref={tableRef}><table className="ev38-table"><thead><tr><th><input aria-label="Sayfadaki kayıtları seç" type="checkbox" checked={isAllVisibleSelected} onChange={toggleSelectAllVisible}/></th>{['Tarih','Gönderici','Tedarikçi','Teslim edilen kişi','Beklenen teslim','Durum','İşlemler'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{pagedData.map(item=><tr key={item.id} className={selectedIds.has(item.id)?'is-selected':''}><td><input type="checkbox" aria-label={`Kayıt ${item.id} seç`} checked={selectedIds.has(item.id)} onChange={()=>toggleSelectOne(item.id)}/></td><td title={formatDate(item.tarih)}>{shortDate(item.tarih)} {isAddedToday(item)&&<small className="ev38-today">Bugün</small>}</td><td title={item.gonderici||''}><strong>{item.gonderici||'—'}</strong></td><td title={item.tedarikci||''}>{item.tedarikci||'—'}</td><td title={item.teslim_edilen_kisi||''}>{item.teslim_edilen_kisi||'—'}</td><td>{shortDate(item.beklenen_teslim_tarihi)}</td><td><span className={`ev38-status ${item.teslim_tarihi?'is-delivered':'is-pending'}`}>{item.teslim_tarihi?<FiCheckCircle/>:<FiClock/>}{item.teslim_tarihi?shortDate(item.teslim_tarihi):'Bekleyen'}</span></td><td><div className="ev38-row-actions"><button className="evora-btn" title="Kaydı düzenle" aria-label="Kaydı düzenle" data-permission-action="edit" disabled={disabled} onClick={()=>openEditSheet(item)}><FiEdit3/></button><button className="evora-btn evora-btn--danger" title="Kaydı sil" aria-label="Kaydı sil" data-permission-action="delete" disabled={disabled} onClick={()=>confirmDelete(item)}><FiTrash2/></button></div></td></tr>)}{!loading&&!pagedData.length&&<tr><td colSpan={8} className="ev38-empty"><FiInbox/> Kayıt bulunamadı.</td></tr>}</tbody></table></div>
+        <footer className="ev38-pagination"><span>{filteredData.length?fmt((page-1)*pageSize+1):'0'}–{fmt(Math.min(page*pageSize,filteredData.length))} / {fmt(filteredData.length)} kayıt</span><div><button className="evora-btn" aria-label="Önceki sayfa" disabled={page<=1} onClick={()=>setPage(p=>Math.max(1,p-1))}><FiChevronLeft/></button><strong>{page} / {totalPages}</strong><button className="evora-btn" aria-label="Sonraki sayfa" disabled={page>=totalPages} onClick={()=>setPage(p=>Math.min(totalPages,p+1))}><FiChevronRight/></button></div><label>Satır <select value={sizeMode} onChange={e=>setSizeMode(e.target.value)}><option value="auto">Otomatik ({fitRows})</option>{[25,50,100].map(n=><option key={n} value={n}>{n}</option>)}</select></label></footer></section>
+        {active&&filterOpen&&<HedefModal title="Filtreler" description="Kargo kayıtlarını alanlara göre daraltın." onClose={()=>setFilterOpen(false)}><div className="ev38-fields">{fieldNames.map(([name,label])=><label key={name}>{label}<input className="evora-field" name={name} type={name.includes('tarih')?'date':'text'} value={filters[name]} onChange={handleFilterChange} list={name.includes('tarih')?undefined:`ev38-filter-${name}`}/>{!name.includes('tarih')&&<datalist id={`ev38-filter-${name}`}>{uniqueValues(name).map(v=><option key={v} value={v}/>)}</datalist>}</label>)}</div><div className="ev38-modal-actions"><button className="evora-btn" onClick={clearFilters}>Temizle</button><button className="evora-btn evora-btn--primary" onClick={()=>setFilterOpen(false)}>Uygula</button></div></HedefModal>}
+        {active&&sheetMode&&<HedefModal title={sheetMode==='edit'?'Kayıt düzenle':'Yeni kayıt'} description="Gönderi ve teslimat bilgilerini girin." busy={busy|| (loading?'Kayıtlar yenileniyor…':'')} onClose={closeSheet}><form onSubmit={e=>{e.preventDefault();runBusy('Kayıt kaydediliyor…',sheetMode==='edit'?handleSave:handleAdd);}}><div className="ev38-fields">{fieldNames.map(([name,label])=><label key={name}>{label}<input className="evora-field" name={name} type={name.includes('tarih')?'date':'text'} value={(sheetMode==='edit'?editForm:addForm)[name]||''} onChange={sheetMode==='edit'?handleEditFormChange:handleAddFormChange}/></label>)}</div><p className="ev38-muted">Teslim tarihi boş bırakılırsa kayıt bekleyen olarak gösterilir.</p><div className="ev38-modal-actions"><button type="button" className="evora-btn" onClick={closeSheet}>Vazgeç</button><button type="submit" className="evora-btn evora-btn--primary" data-permission-action="save" disabled={disabled}>Kaydet</button></div></form></HedefModal>}
+    </div>;
 }
-
-const ActionButton = ({ onClick, label, icon, tone = 'secondary' }) => {
-    const styles = {
-        primary: 'border-transparent bg-gradient-to-r from-sky-600 to-cyan-500 text-white shadow-[0_10px_24px_rgba(14,165,233,.22)] hover:shadow-[0_14px_30px_rgba(14,165,233,.28)]',
-        secondary: 'border-slate-200 bg-white text-slate-700 shadow-sm hover:border-sky-200 hover:bg-sky-50 hover:text-sky-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-sky-500/10 dark:hover:text-sky-300',
-        ghost: 'border-slate-200/80 bg-slate-50 text-slate-600 hover:border-sky-200 hover:bg-white hover:text-sky-700 dark:border-white/10 dark:bg-white/[.035] dark:text-slate-300 dark:hover:bg-sky-500/10 dark:hover:text-sky-300'
-    };
-
-    return (
-        <motion.button whileHover={{ y: -2 }} whileTap={{ scale: .96 }} onClick={onClick}
-            className={`group inline-flex h-10 items-center justify-center gap-2 rounded-xl border px-3.5 text-xs font-black transition-all duration-200 ${styles[tone]}`}>
-            <span className="text-[15px] transition-transform duration-200 group-hover:scale-110">{icon}</span>
-            <span>{label}</span>
-        </motion.button>
-    );
-};
-
-const StatCard = ({ title, value, emoji, subtitle, onClick, active }) => (
-    <motion.button whileHover={{ y: -2 }} whileTap={{ scale: .985 }} type="button" onClick={onClick}
-        className={`group relative w-full overflow-hidden rounded-[18px] border px-4 py-3 text-left transition-all duration-200 ${active
-            ? 'border-sky-300 bg-sky-50 shadow-[0_8px_24px_rgba(14,165,233,.10)] dark:border-sky-400/25 dark:bg-sky-500/[.08]'
-            : 'border-slate-200/80 bg-slate-50/70 hover:border-sky-200 hover:bg-white hover:shadow-[0_8px_24px_rgba(15,23,42,.06)] dark:border-white/[.07] dark:bg-white/[.025] dark:hover:bg-white/[.045]'
-        }`}>
-        <div className="relative flex items-center justify-between gap-3">
-            <div className="min-w-0">
-                <div className="text-[10px] font-black uppercase tracking-[.14em] text-slate-400">{title}</div>
-                <motion.div key={value} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-1.5 text-2xl font-black tracking-tight text-slate-900 dark:text-white">{Number(value || 0).toLocaleString('tr-TR')}</motion.div>
-                <div className="mt-0.5 truncate text-[10px] font-semibold text-slate-400">{subtitle}</div>
-            </div>
-            <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-base transition-all duration-200 ${active
-                ? 'bg-gradient-to-br from-sky-600 to-cyan-500 text-white shadow-lg shadow-sky-500/20'
-                : 'bg-white text-slate-500 ring-1 ring-slate-200 group-hover:text-sky-600 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10 dark:group-hover:text-sky-300'
-            }`}>{emoji}</div>
-        </div>
-        {active && <motion.div layoutId="active-stat-line" className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-400" />}
-    </motion.button>
-);
-
-const RateCard = ({ title, value, subtitle }) => (
-    <div className="relative w-full overflow-hidden rounded-[18px] border border-emerald-200/80 bg-gradient-to-br from-emerald-50 to-white px-4 py-3 dark:border-emerald-400/15 dark:from-emerald-500/[.08] dark:to-white/[.025]">
-        <div className="flex items-center justify-between gap-3">
-            <div><div className="text-[10px] font-black uppercase tracking-[.14em] text-emerald-600 dark:text-emerald-300">{title}</div><div className="mt-1.5 text-2xl font-black tracking-tight text-slate-900 dark:text-white">%{value}</div><div className="mt-0.5 text-[10px] font-semibold text-slate-400">{subtitle}</div></div>
-            <div className="relative grid h-11 w-11 place-items-center rounded-full bg-white text-xs font-black text-emerald-600 shadow-sm ring-1 ring-emerald-100 dark:bg-white/5 dark:text-emerald-300 dark:ring-emerald-400/15">%{value}</div>
-        </div>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-white/[.06]"><motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(100, value)}%` }} transition={{ duration: .7, ease: 'easeOut' }} className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400" /></div>
-    </div>
-);
-
-const InfoPill = ({ label, value }) => (
-    <div className="inline-flex h-11 items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 text-sm dark:border-slate-700 dark:bg-slate-800">
-        <span className="text-slate-500 dark:text-slate-400">{label}</span>
-        <span className="font-bold text-slate-900 dark:text-slate-100">{value}</span>
-    </div>
-);
-
-const Th = ({ children, center }) => (
-    <th
-        className={`border-b border-slate-200/80 px-4 py-3.5 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400 dark:border-white/[0.07] dark:text-slate-500 ${center ? 'text-center' : 'text-left'
-            }`}
-    >
-        {children}
-    </th>
-);
-
-const Td = ({ children, center }) => (
-    <td
-        className={`border-b border-slate-100 px-4 py-3.5 text-sm text-slate-700 dark:border-white/[0.055] dark:text-slate-200 ${center ? 'text-center' : 'text-left'
-            }`}
-    >
-        {children}
-    </td>
-);
-
-const SkeletonRows = ({ rows = 6, cols = 7 }) => (
-    <>
-        {Array.from({ length: rows }).map((_, rowIndex) => (
-            <tr key={`skeleton-${rowIndex}`} className="bg-white dark:bg-transparent">
-                {Array.from({ length: cols }).map((__, colIndex) => (
-                    <td key={`skeleton-cell-${rowIndex}-${colIndex}`} className="border-b border-slate-100 px-4 py-4 dark:border-white/[0.055]">
-                        <motion.div animate={{ opacity: [.38, .9, .38] }} transition={{ duration: 1.25, repeat: Infinity, delay: (rowIndex + colIndex) * .035 }}
-                            className={`h-4 rounded-lg bg-gradient-to-r from-slate-100 via-slate-200/70 to-slate-100 dark:from-white/[.04] dark:via-white/[.08] dark:to-white/[.04] ${colIndex === 0 ? 'w-5' : colIndex === cols - 1 ? 'mx-auto w-20' : 'w-full max-w-[180px]'}`} />
-                    </td>
-                ))}
-            </tr>
-        ))}
-    </>
-);
-
-const FilterDrawer = ({ open, onClose, filters, onChange, onClear, uniqueValues }) => {
-    const fields = [
-        { name: 'tarih', label: 'Tarih', type: 'date' },
-        { name: 'gonderici', label: 'Gönderici', type: 'text' },
-        { name: 'tedarikci', label: 'Tedarikçi', type: 'text' },
-        { name: 'teslim_edilen_kisi', label: 'Teslim Edilen Kişi', type: 'text' },
-        { name: 'beklenen_teslim_tarihi', label: 'Beklenen Teslim Tarihi', type: 'date' },
-        { name: 'teslim_tarihi', label: 'Teslim Tarihi', type: 'date' }
-    ];
-
-    return (
-        <div className={`fixed inset-0 z-50 transition ${open ? 'pointer-events-auto' : 'pointer-events-none'}`}>
-            <div
-                className={`absolute inset-0 bg-slate-950/35 backdrop-blur-sm transition ${open ? 'opacity-100' : 'opacity-0'}`}
-                onClick={onClose}
-            />
-            <aside
-                className={`absolute right-0 top-0 h-full w-full max-w-md transform border-l border-slate-200 bg-white shadow-2xl transition duration-300 dark:border-slate-800 dark:bg-slate-900 ${open ? 'translate-x-0' : 'translate-x-full'
-                    }`}
-            >
-                <div className="flex h-full flex-col">
-                    <div className="border-b border-slate-100 px-5 py-5 dark:border-slate-800">
-                        <div className="flex items-start justify-between gap-4">
-                            <div>
-                                <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100">Filtreler</h3>
-                                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                                    Listeyi detaylı daraltmak için alanları kullan.
-                                </p>
-                            </div>
-                            <button
-                                onClick={onClose}
-                                className="grid h-10 w-10 place-items-center rounded-2xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                            >
-                                ✕
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
-                        {fields.map((field) => (
-                            <div key={field.name}>
-                                <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200">
-                                    {field.label}
-                                </label>
-                                <input
-                                    name={field.name}
-                                    value={filters[field.name]}
-                                    onChange={onChange}
-                                    type={field.type}
-                                    list={field.type === 'text' ? `list-${field.name}` : undefined}
-                                    className="h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm text-slate-900 outline-none transition focus:border-sky-400 focus:ring-4 focus:ring-sky-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:ring-sky-900/40"
-                                    placeholder={`${field.label} gir`}
-                                />
-                                {field.type === 'text' && (
-                                    <datalist id={`list-${field.name}`}>
-                                        {uniqueValues(field.name).map((item) => (
-                                            <option value={item} key={`${field.name}-${item}`} />
-                                        ))}
-                                    </datalist>
-                                )}
-                            </div>
-                        ))}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 border-t border-slate-100 p-5 dark:border-slate-800">
-                        <button
-                            onClick={onClear}
-                            className="h-12 rounded-2xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                        >
-                            Temizle
-                        </button>
-                        <button
-                            onClick={onClose}
-                            className="h-12 rounded-2xl bg-gradient-to-r from-sky-600 to-cyan-600 text-sm font-semibold text-white shadow-lg shadow-sky-600/20 hover:from-sky-500 hover:to-cyan-500"
-                        >
-                            Uygula
-                        </button>
-                    </div>
-                </div>
-            </aside>
-        </div>
-    );
-};
-
-const Sheet = ({ open, title, description, onClose, children }) => (
-    <div className={`fixed inset-0 z-50 transition ${open ? 'pointer-events-auto' : 'pointer-events-none'}`}>
-        <div
-            className={`absolute inset-0 bg-slate-950/35 backdrop-blur-sm transition ${open ? 'opacity-100' : 'opacity-0'}`}
-            onClick={onClose}
-        />
-        <aside
-            className={`absolute right-0 top-0 h-full w-full max-w-2xl transform border-l border-slate-200 bg-white shadow-2xl transition duration-300 dark:border-slate-800 dark:bg-slate-900 ${open ? 'translate-x-0' : 'translate-x-full'
-                }`}
-        >
-            <div className="flex h-full flex-col">
-                <div className="border-b border-slate-100 px-6 py-5 dark:border-slate-800">
-                    <div className="flex items-start justify-between gap-4">
-                        <div>
-                            <h3 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{title}</h3>
-                            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{description}</p>
-                        </div>
-                        <button
-                            onClick={onClose}
-                            className="grid h-10 w-10 place-items-center rounded-2xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                        >
-                            ✕
-                        </button>
-                    </div>
-                </div>
-                <div className="flex-1 overflow-y-auto p-6">{children}</div>
-            </div>
-        </aside>
-    </div>
-);
-
-const FormGrid = ({ form, onChange, onCancel, onSubmit, submitLabel, tone = 'primary' }) => {
-    const fields = [
-        { name: 'tarih', label: 'Tarih', type: 'date' },
-        { name: 'gonderici', label: 'Gönderici', type: 'text' },
-        { name: 'tedarikci', label: 'Tedarikçi', type: 'text' },
-        { name: 'teslim_edilen_kisi', label: 'Teslim Edilen Kişi', type: 'text' },
-        { name: 'beklenen_teslim_tarihi', label: 'Beklenen Teslim Tarihi', type: 'date' },
-        { name: 'teslim_tarihi', label: 'Teslim Tarihi', type: 'date' }
-    ];
-
-    const submitClass =
-        tone === 'success'
-            ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-600/20'
-            : 'bg-gradient-to-r from-sky-600 to-cyan-600 hover:from-sky-500 hover:to-cyan-500 shadow-sky-600/20';
-
-    return (
-        <div className="space-y-5">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {fields.map((field) => (
-                    <div
-                        key={field.name}
-                        className={
-                            field.name === 'tedarikci' || field.name === 'teslim_edilen_kisi'
-                                ? 'md:col-span-2'
-                                : ''
-                        }
-                    >
-                        <label className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200">
-                            {field.label}
-                        </label>
-                        <input
-                            name={field.name}
-                            value={form[field.name] ?? ''}
-                            onChange={onChange}
-                            type={field.type}
-                            className="h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm text-slate-900 outline-none transition focus:border-sky-400 focus:ring-4 focus:ring-sky-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:ring-sky-900/40"
-                        />
-                    </div>
-                ))}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-3">
-                <button
-                    onClick={onCancel}
-                    className="h-12 rounded-2xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-                >
-                    Vazgeç
-                </button>
-                <button
-                    onClick={onSubmit}
-                    className={`h-12 rounded-2xl px-5 text-sm font-semibold text-white shadow-lg ${submitClass}`}
-                >
-                    {submitLabel}
-                </button>
-            </div>
-        </div>
-    );
-};
-
-const DeleteModal = ({ onCancel, onConfirm }) => (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm">
-        <div className="w-full max-w-md rounded-[2rem] border border-white/70 bg-white p-6 shadow-2xl dark:border-slate-700/60 dark:bg-slate-900">
-            <div className="mx-auto grid h-14 w-14 place-items-center rounded-3xl bg-rose-50 text-2xl dark:bg-rose-500/10">
-                🗑️
-            </div>
-            <h3 className="mt-4 text-center text-xl font-bold text-slate-900 dark:text-slate-100">
-                Kaydı silmek istiyor musun?
-            </h3>
-            <p className="mt-2 text-center text-sm text-slate-500 dark:text-slate-400">
-                Bu işlem geri alınamaz.
-            </p>
-            <div className="mt-6 grid grid-cols-2 gap-3">
-                <button
-                    onClick={onCancel}
-                    className="h-12 rounded-2xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-                >
-                    Vazgeç
-                </button>
-                <button
-                    onClick={onConfirm}
-                    className="h-12 rounded-2xl bg-gradient-to-r from-rose-600 to-rose-700 text-sm font-semibold text-white shadow-lg shadow-rose-600/20 hover:from-rose-500 hover:to-rose-600"
-                >
-                    Sil
-                </button>
-            </div>
-        </div>
-    </div>
-);
-
-const Toast = ({ toast }) => {
-    if (!toast) return null;
-
-    const tone =
-        toast.type === 'success'
-            ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
-            : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300';
-
-    return (
-        <div className="fixed bottom-5 right-5 z-[70]">
-            <div className={`rounded-2xl border px-4 py-3 shadow-xl ${tone}`}>
-                <div className="text-sm font-semibold">{toast.msg}</div>
-            </div>
-        </div>
-    );
-};
-
+function HedefModal({title,description,onClose,busy,children}){const ref=useRef(null);const id=useId();useEffect(()=>{const d=ref.current;const prev=document.activeElement;d.showModal();return()=>{if(d.open)d.close();if(prev?.isConnected)prev.focus();};},[]);return createPortal(<dialog ref={ref} className="ev38-dialog" aria-labelledby={id} onCancel={e=>{e.preventDefault();if(!busy)onClose();}}><header><div><h2 id={id}>{title}</h2><p>{description}</p></div><button type="button" className="evora-btn evora-btn--ghost" disabled={!!busy} onClick={onClose} aria-label="Kapat"><FiX/></button></header><div className="ev38-dialog-content">{busy?<EvoraLoading blocking={false} message={busy}/>:children}</div></dialog>,document.body);}
 export default HedefKargo;

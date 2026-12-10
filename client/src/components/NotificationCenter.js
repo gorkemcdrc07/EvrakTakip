@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { BellRing, CheckCheck, ChevronRight, Clock3, MessageCircle, Megaphone, Settings2, TicketCheck, X } from "lucide-react";
+import { BellRing, CheckCheck, ChevronRight, Clock3, MessageCircle, Megaphone, TicketCheck, X } from "lucide-react";
 import { fetchNotifications, markNotificationRead } from "../services/operationsHub";
 
 const timeAgo = (value) => {

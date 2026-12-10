@@ -1,11 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabaseClient";
+import { createPortal } from "react-dom";
 import Layout from "./components/Layout";
+import { EvoraLoading, evoraToast } from "./EvoraFeedback";
+import EvoraConfirm from "./EvoraConfirm";
+import useTabStore from "./stores/tabStore";
+import { usePermissions } from "./permissions/PermissionContext";
+import "./evora-cargo-list-v37.css";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import Select from "react-select";
 import { useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   BarChart, Bar, PieChart, Pie, Cell
@@ -13,9 +19,7 @@ import {
 import {
   FiActivity,
   FiArrowLeft,
-  FiBarChart2,
   FiCalendar,
-  FiCheck,
   FiChevronLeft,
   FiChevronRight,
   FiCopy,
@@ -23,38 +27,28 @@ import {
   FiEdit2,
   FiFileText,
   FiFilter,
-  FiInfo,
   FiLayers,
   FiPackage,
   FiRefreshCw,
   FiSearch,
   FiSend,
-  FiSliders,
-  FiStar,
   FiTrash2,
   FiTruck,
   FiUsers,
   FiX,
-  FiZap,
   FiEye,
   FiEyeOff,
   FiSave,
-  FiAlertTriangle,
   FiTrendingUp,
-  FiDatabase,
   FiColumns,
-  FiClock,
-  FiGrid,
-  FiBarChart,
   FiPieChart,
-  FiCheckCircle,
 } from "react-icons/fi";
 
 function cx(...classes) {
   return classes.filter(Boolean).join(" ");
 }
 
-const PAGE_SIZE = 100;
+
 
 const FIELD_META = {
   irsaliye_adi: { label: "İrsaliye Adı", icon: FiFileText },
@@ -138,23 +132,9 @@ function useIsDark() {
   return dark;
 }
 
-function Toast({ toast }) {
-  if (!toast.show) return null;
-  const tone = toast.type === "error" ? "bg-rose-600" : toast.type === "info" ? "bg-slate-900" : "bg-emerald-600";
-  return (
-    <div className="fixed right-5 top-5 z-[100] animate-[cargoToast_.22s_ease-out]">
-      <div className={cx("flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-white shadow-2xl", tone)}>
-        {toast.type === "error" ? <FiX /> : <FiCheck />}
-        {toast.text}
-      </div>
-      <style>{`@keyframes cargoToast{from{opacity:0;transform:translateY(-12px) scale(.98)}to{opacity:1;transform:none}}`}</style>
-    </div>
-  );
-}
-
 function Modal({ title, subtitle, onClose, children, footer, wide = false }) {
-  return (
-    <div className="fixed inset-0 z-[90] grid place-items-center p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[10600] grid place-items-center p-4">
       <button aria-label="Kapat" onClick={onClose} className="absolute inset-0 bg-slate-950/55 backdrop-blur-sm" />
       <div className={cx("relative z-10 max-h-[92vh] w-full overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#101722]", wide ? "max-w-5xl" : "max-w-2xl")}>
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-5 dark:border-white/10">
@@ -169,7 +149,7 @@ function Modal({ title, subtitle, onClose, children, footer, wide = false }) {
         <div className="max-h-[68vh] overflow-y-auto p-6">{children}</div>
         {footer && <div className="border-t border-slate-200 px-6 py-4 dark:border-white/10">{footer}</div>}
       </div>
-    </div>
+    </div>, document.body
   );
 }
 
@@ -228,6 +208,7 @@ const selectStyles = (dark) => ({
     boxShadow: state.isFocused ? "0 0 0 3px rgba(56,189,248,.12)" : "none",
     ":hover": { borderColor: "#38bdf8" },
   }),
+  menuPortal: base=>({...base,zIndex:2147481000}),
   menu: (base) => ({ ...base, zIndex: 70, borderRadius: 14, overflow: "hidden", backgroundColor: dark ? "#111925" : "#fff" }),
   option: (base, state) => ({
     ...base,
@@ -308,16 +289,27 @@ function SkeletonTable() {
   </div>
 }
 
-export default function TumKargoBilgileri() {
+export default function TumKargoBilgileri({tabId}) {
+  const activeTabId=useTabStore(s=>s.activeTabId);
+  const active=!tabId||tabId===activeTabId;
+  const {canUseAction}=usePermissions();
+  const allowed=(action)=>{if(canUseAction('/tum-kargo-bilgileri',action))return true;evoraToast('warning','Bu işlem için yetkiniz yok.');return false;};
+  const [busy,setBusy]=useState('');
+  const busyRef=useRef(false);
+  const [confirm,setConfirm]=useState(null);
+  const tableRef=useRef(null);
+  const [fitRows,setFitRows]=useState(10);
+  const [sizeMode,setSizeMode]=useState('auto');
+  const pageSize=sizeMode==='auto'?fitRows:Number(sizeMode);
+  const runBusy=async(message,action)=>{if(busyRef.current||!active)return;busyRef.current=true;setBusy(message);try{await action();}catch(error){console.error(error);evoraToast('error',error?.message||'İşlem tamamlanamadı.');}finally{busyRef.current=false;setBusy('');}};
   const navigate = useNavigate();
   const isDark = useIsDark();
-  const toastTimer = useRef(null);
 
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
-  const [queryStart, setQueryStart] = useState("");
-  const [queryEnd, setQueryEnd] = useState("");
+  const [queryStart, setQueryStart] = useState(()=>toInputDate(new Date()));
+  const [queryEnd, setQueryEnd] = useState(()=>toInputDate(new Date()));
   const [loadedRange, setLoadedRange] = useState(null);
   const [rangeError, setRangeError] = useState("");
 
@@ -327,37 +319,28 @@ export default function TumKargoBilgileri() {
   const [selectedIrsaliye, setSelectedIrsaliye] = useState([]);
   const [selectedKargo, setSelectedKargo] = useState([]);
   const [selectedGonderen, setSelectedGonderen] = useState([]);
-  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [page, setPage] = useState(1);
 
-  const [toast, setToast] = useState({ show: false, type: "success", text: "" });
   const [detail, setDetail] = useState(null);
   const [editing, setEditing] = useState(null);
-  const [copySuccess, setCopySuccess] = useState(false);
   const [extraEnabled, setExtraEnabled] = useState(false);
   const [extraCount, setExtraCount] = useState("");
   const [suggestion, setSuggestion] = useState(null);
-  const [loadingProgress, setLoadingProgress] = useState(0);
   const [qualityOpen, setQualityOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [excelPreviewOpen, setExcelPreviewOpen] = useState(false);
   const [comparisonOpen, setComparisonOpen] = useState(false);
   const [compareA, setCompareA] = useState("");
   const [compareB, setCompareB] = useState("");
-  const [visibleColumns, setVisibleColumns] = useState(() => getSavedJson("cargoVisibleColumns", DEFAULT_COLUMNS));
+  const [visibleColumns, setVisibleColumns] = useState(() => {const v=getSavedJson("cargoVisibleColumns",DEFAULT_COLUMNS);const valid=Array.isArray(v)?DEFAULT_COLUMNS.filter(k=>v.includes(k)):[];return valid.length?valid:DEFAULT_COLUMNS;});
   const [savedView, setSavedView] = useState(() => getSavedJson("cargoSavedView", null));
   const [highlightId, setHighlightId] = useState(null);
   const [presetName, setPresetName] = useState("");
 
 
-  const showToast = (type, text) => {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast({ show: true, type, text });
-    toastTimer.current = setTimeout(() => setToast((x) => ({ ...x, show: false })), 2500);
-  };
-
-  useEffect(() => () => toastTimer.current && clearTimeout(toastTimer.current), []);
+  const showToast = (type,text)=>evoraToast(type,text);
   useEffect(() => {
     const last = getSavedJson("cargoLastRange", null);
     if (last?.start && last?.end) setLoadedRange((old) => old || { ...last, remembered: true });
@@ -488,18 +471,20 @@ export default function TumKargoBilgileri() {
   };
 
   const fetchRange = async () => {
+    if(busyRef.current||loading||!active)return;
     setRangeError("");
     if (!queryStart || !queryEnd) {
-      setRangeError("Lütfen başlangıç ve bitiş tarihini seçin.");
+      setRangeError("Lütfen başlangıç ve bitiş tarihini seçin.");showToast("warning","Tarih aralığını seçin.");
       return;
     }
     if (queryStart > queryEnd) {
-      setRangeError("Başlangıç tarihi bitiş tarihinden sonra olamaz.");
+      setRangeError("Başlangıç tarihi bitiş tarihinden sonra olamaz.");showToast("warning","Tarih aralığı geçersiz.");
       return;
     }
 
+    busyRef.current=true;
     setLoading(true);
-    setLoadingProgress(8);
+
     setRows([]);
     setPage(1);
     setSuggestion(null);
@@ -527,11 +512,11 @@ export default function TumKargoBilgileri() {
         if (error) throw error;
         const batch = data || [];
         all = all.concat(batch);
-        setLoadingProgress((p) => Math.min(88, Math.max(p + 12, 22)));
+
         keepGoing = batch.length === pageSize;
         from += pageSize;
       }
-      setLoadingProgress(96);
+
       setRows(all);
       setLoadedRange({ start: queryStart, end: queryEnd });
       setSavedJson("cargoLastRange", { start: queryStart, end: queryEnd });
@@ -542,8 +527,8 @@ export default function TumKargoBilgileri() {
       setHasLoaded(false);
       showToast("error", "Kargo verileri alınamadı.");
     } finally {
-      setLoadingProgress(100);
-      setTimeout(() => setLoading(false), 280);
+
+      busyRef.current=false;setLoading(false);
     }
   };
 
@@ -554,8 +539,16 @@ export default function TumKargoBilgileri() {
 
   useEffect(() => setPage(1), [quickSearch, irsaliyeNo, gonderiNo]);
 
-  const pageCount = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
-  const visibleRows = useMemo(() => filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [filteredRows, page]);
+  useLayoutEffect(()=>{
+    if(!active||!hasLoaded||loading)return;
+    const el=tableRef.current;if(!el)return;
+    const fit=()=>{if(!el.clientHeight)return;const head=el.querySelector('thead')?.getBoundingClientRect().height||36;const row=el.querySelector('tr.cargo-row')?.getBoundingClientRect().height||44;setFitRows(Math.max(1,Math.min(100,Math.floor((el.clientHeight-head-2)/Math.max(1,row)))));};
+    const ro=typeof ResizeObserver==='undefined'?null:new ResizeObserver(fit);ro?.observe(el);window.addEventListener('resize',fit);fit();return()=>{ro?.disconnect();window.removeEventListener('resize',fit);};
+  },[active,hasLoaded,loading,filteredRows.length,visibleColumns]);
+  useEffect(()=>{setPage(1);},[pageSize]);
+  useEffect(()=>{if(tableRef.current)tableRef.current.scrollTop=0;},[page,pageSize]);
+  const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const visibleRows = useMemo(() => filteredRows.slice((page - 1) * pageSize, page * pageSize), [filteredRows, page, pageSize]);
   useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
 
   const totalDocuments = useMemo(() => filteredRows.reduce((sum, row) => sum + (Number.parseInt(row.evrak_adedi, 10) || 0), 0), [filteredRows]);
@@ -668,12 +661,14 @@ export default function TumKargoBilgileri() {
     const field = family.field;
     const affected = rows.filter(r => family.variants.includes(String(r?.[field]||"").trim()));
     if(!affected.length) return;
-    if(!window.confirm(`${affected.length} kayıtta ${FIELD_META[field]?.label} değeri "${family.canonical}" olarak düzeltilecek. Devam edilsin mi?`)) return;
+    if(!allowed('edit')||!allowed('save')||busyRef.current)return;
+    setConfirm({title:'Kayıtlar standartlaştırılsın mı?',message:`${affected.length} kayıtta ${FIELD_META[field]?.label} değeri "${family.canonical}" olarak düzeltilecek.`,confirmLabel:'Düzelt',action:()=>{if(!allowed('edit')||!allowed('save'))return;return runBusy('Kayıtlar güncelleniyor…',async()=>{
     const ids = affected.map(r=>r.id).filter(Boolean);
     const { error } = await supabase.from("kargo_bilgileri").update({[field]:family.canonical}).in("id", ids);
     if(error) return showToast("error","Veritabanı düzeltmesi başarısız.");
     setRows(prev=>prev.map(r=>ids.includes(r.id)?{...r,[field]:family.canonical}:r));
     showToast("success",`${ids.length} kayıt standartlaştırıldı.`);
+    });}});
   };
 
   const comparison = useMemo(() => {
@@ -702,6 +697,8 @@ export default function TumKargoBilgileri() {
       showToast("info", "Excel'e aktarılacak kayıt bulunamadı.");
       return;
     }
+    if(!allowed("export"))return;
+    return runBusy("Excel hazırlanıyor…",async()=>{
     const wb = new ExcelJS.Workbook();
     wb.creator = "Odak Lojistik";
     wb.created = new Date();
@@ -759,13 +756,15 @@ export default function TumKargoBilgileri() {
     const buffer = await wb.xlsx.writeBuffer();
     const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     saveAs(blob, `kargo_analizi_${loadedRange?.start || "baslangic"}_${loadedRange?.end || "bitis"}.xlsx`);
-    showToast("success", "Modern Excel raporu indirildi.");
+    showToast("success", "Excel dosyası oluşturuldu.");
+    });
   };
 
   const openEdit = (row) => {
     setEditing({ ...row });
-    setExtraEnabled(false);
-    setExtraCount("");
+    const extra=Math.max(0,(Number(row.evrak_adedi)||0)-splitCodes(row.irsaliye_no).length-splitCodes(row.odak_evrak_no).length);
+    setExtraEnabled(extra>0);
+    setExtraCount(extra?String(extra):"");
   };
 
   const computedDocumentCount = useMemo(() => {
@@ -774,7 +773,9 @@ export default function TumKargoBilgileri() {
   }, [editing, extraEnabled, extraCount]);
 
   const saveEdit = async () => {
-    if (!editing?.id) return;
+    if (!editing?.id || !allowed("edit") || !allowed("save")) return;
+    if(extraEnabled&&(!/^\d+$/.test(extraCount)||!Number.isSafeInteger(Number(extraCount))))return showToast("warning","Ekstra evrak adedi sıfır veya pozitif tam sayı olmalı.");
+    return runBusy("Kargo kaydı güncelleniyor…",async()=>{
     const payload = {
       tarih: editing.tarih,
       kargo_firmasi: editing.kargo_firmasi,
@@ -785,20 +786,23 @@ export default function TumKargoBilgileri() {
       odak_evrak_no: editing.odak_evrak_no,
       evrak_adedi: computedDocumentCount,
     };
-    const { error } = await supabase.from("kargo_bilgileri").update(payload).eq("id", editing.id);
-    if (error) return showToast("error", "Güncelleme başarısız.");
+    const { data, error } = await supabase.from("kargo_bilgileri").update(payload).eq("id", editing.id).select("id");
+    if (error || !data?.length) return showToast("error", "Güncelleme başarısız.");
     setRows((prev) => prev.map((row) => row.id === editing.id ? { ...row, ...payload } : row));
     setEditing(null);
     showToast("success", "Kargo kaydı güncellendi.");
+    });
   };
 
   const deleteRow = async (row) => {
-    if (!row?.id || !window.confirm("Bu kaydı silmek istediğinize emin misiniz?")) return;
-    const { error } = await supabase.from("kargo_bilgileri").delete().eq("id", row.id);
-    if (error) return showToast("error", "Silme işlemi başarısız.");
+    if (!row?.id || !allowed('delete') || busyRef.current) return;
+    setConfirm({title:'Kargo kaydı silinsin mi?',message:`${row.gonderi_numarasi||'Seçilen'} gönderi kaydı silinecek. Bu işlem geri alınamaz.`,danger:true,confirmLabel:'Kaydı sil',action:()=>{if(!allowed('delete'))return;return runBusy('Kargo kaydı siliniyor…',async()=>{
+    const { data, error } = await supabase.from("kargo_bilgileri").delete().eq("id", row.id).select("id");
+    if (error || !data?.length) return showToast("error", "Silme işlemi başarısız.");
     setRows((prev) => prev.filter((x) => x.id !== row.id));
     if (editing?.id === row.id) setEditing(null);
     showToast("success", "Kayıt silindi.");
+    });}});
   };
 
   const copy = async (text) => {
@@ -867,136 +871,86 @@ export default function TumKargoBilgileri() {
         ctx.strokeStyle="#1e2d40"; ctx.beginPath(); ctx.moveTo(pad,y+h-1); ctx.lineTo(width-pad,y+h-1); ctx.stroke();
         y+=h;
       });
-      ctx.fillStyle="#64748b"; ctx.font="500 18px Arial"; ctx.fillText("Evrak Takip Sistemi • Oluşturulan kargo bilgi kartı",pad,canvas.height-28);
+      ctx.fillStyle="#64748b"; ctx.font="500 18px Arial"; ctx.fillText("EVORA • Oluşturulan kargo bilgi kartı",pad,canvas.height-28);
       const blob = await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("Görsel oluşturulamadı")),"image/png"));
       await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);
-      setCopySuccess(true);
+  
       showToast("success", "Kargo bilgileri görsel olarak panoya kopyalandı.");
-      setTimeout(()=>setCopySuccess(false),1700);
+
     } catch (error) {
       console.error(error);
       showToast("error", "Görsel panoya kopyalanamadı. Tarayıcı pano iznini kontrol edin.");
     }
   };
 
+  const fmt=n=>Number(n||0).toLocaleString('tr-TR');
+  const distribution=useMemo(()=>{const map=new Map();filteredRows.forEach(r=>{const name=String(r.kargo_firmasi||'Belirtilmemiş').trim()||'Belirtilmemiş';map.set(name,(map.get(name)||0)+1);});const sorted=[...map].sort((a,b)=>b[1]-a[1]);const items=sorted.slice(0,5).map(([name,count])=>({name,count}));const rest=sorted.slice(5).reduce((n,x)=>n+x[1],0);if(rest)items.push({name:'Diğer firmalar',count:rest});return items;},[filteredRows]);
   return (
     <Layout>
-      <Toast toast={toast} />
-      <AnimatePresence>{copySuccess && <motion.div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 backdrop-blur-[2px] pointer-events-none" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}><motion.div initial={{scale:.65,opacity:0,y:20}} animate={{scale:1,opacity:1,y:0}} exit={{scale:.8,opacity:0}} transition={{type:"spring",stiffness:320,damping:22}} className="relative overflow-hidden rounded-[28px] border border-emerald-400/30 bg-[#0b1522] px-14 py-10 text-center shadow-2xl shadow-emerald-500/20"><motion.div initial={{scale:0,rotate:-90}} animate={{scale:1,rotate:0}} transition={{delay:.12,type:"spring"}} className="mx-auto mb-5 grid h-20 w-20 place-items-center rounded-full bg-emerald-500 text-4xl text-white shadow-lg shadow-emerald-500/30"><FiCheck /></motion.div><div className="text-3xl font-black text-white">Kopyalandı!</div><div className="mt-2 text-sm font-semibold text-slate-400">Kargo bilgileri görsel olarak panoya kopyalandı.</div><motion.div className="absolute bottom-0 left-0 h-1 bg-emerald-400" initial={{width:"100%"}} animate={{width:"0%"}} transition={{duration:1.7,ease:"linear"}} /></motion.div></motion.div>}</AnimatePresence>
-      <div className="min-h-screen w-full px-3 pb-8 pt-4 sm:px-5 lg:px-6">
-        <style>{`
-          @keyframes cargoFade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-          @keyframes cargoPulse{0%,100%{opacity:.45;transform:scale(1)}50%{opacity:.8;transform:scale(1.06)}}
-          .cargo-enter{animation:cargoFade .42s cubic-bezier(.2,.8,.2,1) both}
-          .cargo-row{animation:cargoFade .28s ease both;transition:transform .25s ease,background-color .25s ease,opacity .25s ease}.cargo-row:hover{transform:translateX(2px)}
-        `}</style>
-
-        <header className="cargo-enter mb-4 overflow-hidden rounded-[26px] border border-slate-200/90 bg-white shadow-sm dark:border-white/10 dark:bg-[#111925]">
-          <div className="relative px-5 py-5 sm:px-6">
-            <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-sky-400/10 blur-3xl" />
-            <div className="pointer-events-none absolute right-32 top-0 h-24 w-24 rounded-full bg-cyan-300/10 blur-2xl" />
-            <div className="relative flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex min-w-0 items-center gap-4">
-                <button onClick={() => navigate("/anasayfa")} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-500 transition duration-300 hover:-translate-x-1 hover:bg-slate-50 hover:text-sky-600 dark:border-white/10 dark:hover:bg-white/5 dark:hover:text-sky-300" title="Anasayfa">
-                  <FiArrowLeft />
-                </button>
-                <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-sky-500 to-cyan-500 text-white shadow-lg shadow-sky-500/20">
-                  <FiPackage size={23} />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-xl font-black tracking-tight text-slate-950 sm:text-2xl dark:text-white">Tüm Kargo Bilgileri</h1>
-                    <span className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-[.12em] text-sky-700 dark:border-sky-400/20 dark:bg-sky-500/10 dark:text-sky-300">Kargo Kayıtları</span>
-                  </div>
-                  <p className="mt-1 text-sm font-medium text-slate-500 dark:text-slate-400">Kargo kayıtlarını tarih aralığına göre yükleyin, filtreleyin ve yönetin.</p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-        {hasLoaded && (
-                  <button onClick={fetchRange} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-extrabold text-slate-700 transition hover:-translate-y-0.5 hover:border-sky-300 hover:text-sky-600 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200">
-                    <FiRefreshCw className={loading ? "animate-spin" : ""} /> Yenile
-                  </button>
-                )}
-                <button onClick={() => setExcelPreviewOpen(true)} disabled={!filteredRows.length} className="group inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-500 px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-sky-500/20 transition duration-300 hover:-translate-y-0.5 hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-40">
-                  <FiEye className="transition group-hover:scale-110" /> Excel Ön İzle
-                </button>
-              </div>
-            </div>
+      <div className="evora-workspace ev37">
+        {active&&(loading||busy)&&<EvoraLoading message={busy||'Kargo kayıtları yükleniyor…'} detail="Seçili dönem işleniyor."/>}
+        {active&&confirm&&<EvoraConfirm {...confirm} onCancel={()=>setConfirm(null)} onConfirm={()=>{const action=confirm.action;setConfirm(null);action();}}/>}
+        <header className="ev37-head"><div><div className="evora-eyebrow">EVORA / KARGO OPERASYONLARI</div><h1>Tüm Kargolar</h1><p>Gönderileri, evrakları ve kargo hareketlerini tek ekrandan yönetin.</p></div><div className="ev37-actions"><button className="evora-btn evora-btn--ghost" onClick={()=>navigate('/app/anasayfa')}><FiArrowLeft/> Genel bakış</button><button className="evora-btn" disabled={loading||!!busy} onClick={fetchRange}><FiRefreshCw/> Yenile</button><button className="evora-btn evora-btn--primary" data-permission-action="export" disabled={!filteredRows.length||loading||!!busy} onClick={()=>setExcelPreviewOpen(true)}><FiDownload/> Excel</button></div></header>
+        <section className="ev37-range"><div className="ev37-range-title"><FiCalendar/><strong>Tarih aralığı</strong></div><label><span>Başlangıç</span><input aria-label="Başlangıç tarihi" type="date" className="evora-field" value={queryStart} onChange={e=>{setQueryStart(e.target.value);setRangeError('');}}/></label><label><span>Bitiş</span><input aria-label="Bitiş tarihi" type="date" className="evora-field" value={queryEnd} onChange={e=>{setQueryEnd(e.target.value);setRangeError('');}}/></label><div className="ev37-actions ev37-presets">{[['today','Bugün'],['yesterday','Dün'],['7days','Son 7 gün'],['month','Bu ay']].map(([key,label])=><button className="evora-btn" key={key} onClick={()=>setPreset(key)}>{label}</button>)}</div><button className="evora-btn evora-btn--primary" onClick={fetchRange} disabled={loading||!!busy}>Verileri yükle</button>{rangeError&&<p role="alert" className="ev37-error">{rangeError}</p>}</section>
+        {!hasLoaded&&!loading&&<div className="ev37-empty"><FiTruck/><h2>Kargo kayıtları</h2><p>Tarih aralığını seçip Verileri yükle butonuna basın.</p></div>}
+        {hasLoaded&&!loading&&<>
+          <div className="ev37-metrics">{[['Kargo kaydı',filteredRows.length,FiPackage],['Toplam evrak',totalDocuments,FiFileText],['Kargo firması',uniqueCargo,FiTruck],['Gönderen firma',uniqueSender,FiUsers]].map(([label,value,Icon])=><div key={label}><Icon/><span>{label}<strong>{fmt(value)}</strong></span></div>)}</div>
+          <div className="ev37-charts">
+            <section className="ev37-chart"><header><div><h2><FiActivity/> Günlük kargo hareketi</h2><p>Seçili dönemin kayıt adedi</p></div><span className="ev37-muted">{dailyTrend.length} kayıt günü</span></header><div className="ev37-chart-body">{active&&dailyTrend.length>0?<ResponsiveContainer width="100%" height="100%"><AreaChart data={dailyTrend} margin={{top:6,right:8,left:0,bottom:0}}><CartesianGrid vertical={false} stroke="var(--ev-line)" strokeDasharray="3 4"/><XAxis dataKey="label" tickFormatter={v=>v.slice(0,5)} tick={{fontSize:11,fill:'var(--ev-muted)'}} axisLine={false} tickLine={false} minTickGap={18}/><YAxis width={42} tick={{fontSize:11,fill:'var(--ev-muted)'}} tickCount={4} allowDecimals={false} axisLine={false} tickLine={false}/><Tooltip contentStyle={{background:'var(--ev-surface)',border:'1px solid var(--ev-line)',color:'var(--ev-text)'}}/><Area type="monotone" dataKey="count" name="Kargo kaydı" stroke="#3286df" fill="#3286df" fillOpacity={.14} strokeWidth={2.5} isAnimationActive={false}/></AreaChart></ResponsiveContainer>:<span className="ev37-chart-empty">Kayıt yok</span>}</div></section>
+            <section className="ev37-chart"><header><div><h2><FiPieChart/> Kargo firması dağılımı</h2><p>Kayıt sayısına göre pay</p></div></header><div className="ev37-distribution"><div className="ev37-chart-body">{active&&distribution.length>0?<ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={distribution} dataKey="count" nameKey="name" innerRadius="55%" outerRadius="87%" paddingAngle={2} stroke="none" isAnimationActive={false}>{distribution.map((r,i)=><Cell key={r.name} fill={CHART_COLORS[i%CHART_COLORS.length]}/>)}</Pie><Tooltip contentStyle={{background:'var(--ev-surface)',color:'var(--ev-text)',border:'1px solid var(--ev-line)'}}/></PieChart></ResponsiveContainer>:<span className="ev37-chart-empty">Kayıt yok</span>}</div><div className="ev37-legend">{distribution.map((r,i)=><div key={r.name}><i style={{background:CHART_COLORS[i%CHART_COLORS.length]}}/><span title={r.name}>{r.name}</span><strong>{fmt(r.count)}</strong><small>%{filteredRows.length?Math.round(r.count/filteredRows.length*100):0}</small></div>)}</div></div></section>
           </div>
-        </header>
-
-        <section className="cargo-enter mb-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#111925]">
-          <div className="mb-4 flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300"><FiCalendar size={19}/></div>
-            <div><h2 className="text-base font-black text-slate-900 dark:text-white">Kargo verilerini yükle</h2><p className="text-xs text-slate-500 dark:text-slate-400">Görüntülemek istediğiniz tarih aralığını belirleyin.</p></div>
-          </div>
-          <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
-            <label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-500 dark:text-slate-300">Başlangıç tarihi</span><input type="date" value={queryStart} onChange={e=>{setQueryStart(e.target.value);setRangeError("");}} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800 outline-none focus:border-sky-400 dark:border-white/10 dark:bg-[#0d141f] dark:text-white"/></label>
-            <label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-500 dark:text-slate-300">Bitiş tarihi</span><input type="date" value={queryEnd} onChange={e=>{setQueryEnd(e.target.value);setRangeError("");}} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800 outline-none focus:border-sky-400 dark:border-white/10 dark:bg-[#0d141f] dark:text-white"/></label>
-            <button onClick={fetchRange} disabled={loading} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-sky-600 px-6 text-sm font-bold text-white hover:bg-sky-700 disabled:opacity-50">{loading?<FiRefreshCw className="animate-spin"/>:<FiDownload/>}{loading?"Yükleniyor...":"Verileri Yükle"}</button>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">{[["today","Bugün"],["yesterday","Dün"],["7days","Son 7 Gün"],["month","Bu Ay"]].map(([key,label])=><button key={key} onClick={()=>setPreset(key)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-sky-400 hover:text-sky-600 dark:border-white/10 dark:text-slate-300">{label}</button>)}{loadedRange&&<span className="ml-auto text-xs text-slate-500">Son yüklenen: {formatDate(loadedRange.start)} – {formatDate(loadedRange.end)}</span>}</div>
-          {rangeError&&<p className="mt-3 text-xs font-semibold text-rose-600">{rangeError}</p>}
-        </section>
-
-        {!hasLoaded && !loading && (
-          <section className="cargo-enter relative grid min-h-[420px] place-items-center overflow-hidden rounded-[28px] border border-dashed border-slate-300 bg-white/70 p-8 text-center dark:border-white/10 dark:bg-[#111925]/80" style={{ animationDelay: ".1s" }}>
-            <div className="pointer-events-none absolute h-64 w-64 rounded-full bg-sky-400/10 blur-3xl" style={{ animation: "cargoPulse 4s ease-in-out infinite" }} />
-            <div className="relative max-w-xl">
-              <div className="mx-auto mb-5 grid h-20 w-20 place-items-center rounded-[24px] bg-gradient-to-br from-sky-500 to-cyan-400 text-white shadow-xl shadow-sky-500/20"><FiPackage size={32} /></div>
-              <h2 className="text-2xl font-black text-slate-900 dark:text-white">Kargo kayıtlarını görüntüleyin</h2>
-              <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-slate-500 dark:text-slate-400">Yukarıdan tarih aralığı seçin ve Verileri Yükle butonuna basın. Kayıtlar tabloda görüntülenecektir.</p>
-            </div>
-          </section>
-        )}
-
-        {loading && (
-          <section className="grid min-h-[380px] place-items-center rounded-[28px] border border-slate-200 bg-white dark:border-white/10 dark:bg-[#111925]">
-            <div className="text-center">
-              <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300"><FiRefreshCw size={26} className="animate-spin" /></div>
-              <div className="mt-4 text-base font-black text-slate-800 dark:text-white">Seçilen dönem yükleniyor</div>
-              <div className="mt-1 text-xs font-medium text-slate-400">Yalnızca {formatDate(queryStart)} – {formatDate(queryEnd)} aralığı sorgulanıyor.</div>
-            </div>
-          </section>
-        )}
-
-        {hasLoaded && !loading && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm dark:border-white/10 dark:bg-[#111925]">
-              <span className="font-bold text-slate-700 dark:text-slate-200">Kargo kayıtları</span>
-              <span className="rounded-lg bg-sky-50 px-3 py-1.5 font-extrabold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">{filteredRows.length.toLocaleString("tr-TR")} kayıt</span>
-            </div>
-            <section className="cargo-enter overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#111925]" style={{ animationDelay: ".14s" }}>
-              <div className="flex flex-col gap-3 border-b border-slate-200 px-4 py-4 dark:border-white/10 lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <div className="relative min-w-0 flex-1 lg:max-w-xl">
-                    <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input value={quickSearch} onChange={(e) => setQuickSearch(e.target.value)} placeholder="Kargo, gönderi no, gönderen, irsaliye veya Odak evrak ara…" className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 text-sm font-semibold text-slate-700 outline-none transition focus:border-sky-400 focus:bg-white focus:ring-4 focus:ring-sky-500/10 dark:border-white/10 dark:bg-[#0d141f] dark:text-slate-200 dark:focus:bg-[#0d141f]" />
-                  </div>
-                  {loadedRange && <div className="hidden shrink-0 text-xs font-bold text-slate-400 xl:block"><FiCalendar className="mr-1 inline" /> {formatDate(loadedRange.start)} – {formatDate(loadedRange.end)}</div>}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button onClick={() => setFiltersOpen((v) => !v)} className={cx("inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-extrabold transition hover:-translate-y-0.5", filtersOpen ? "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-400/20 dark:bg-sky-500/10 dark:text-sky-300" : "border-slate-200 text-slate-600 dark:border-white/10 dark:text-slate-300")}><FiSliders /> Filtreler {activeFilterCount > 0 && <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] text-white">{activeFilterCount}</span>}</button>
-
-                  {activeFilterCount > 0 && <button onClick={clearFilters} className="inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-extrabold text-rose-500 transition hover:bg-rose-50 dark:hover:bg-rose-500/10"><FiX /> Temizle</button>}
-                </div>
-              </div>
-
-              {filtersOpen && (
+          <section className="ev37-records"><div className="ev37-toolbar"><div className="ev37-search"><FiSearch/><input className="evora-field" aria-label="Kargo kayıtlarında ara" value={quickSearch} onChange={e=>setQuickSearch(e.target.value)} placeholder="Kargo, gönderi, irsaliye veya evrak numarası ara…"/></div><button className="evora-btn" onClick={()=>setFiltersOpen(true)}><FiFilter/> Filtreler {activeFilterCount?`(${activeFilterCount})`:''}</button>{activeFilterCount>0&&<button className="evora-btn" onClick={clearFilters}><FiX/> Temizle</button>}<button className="evora-btn" onClick={()=>setColumnsOpen(true)}><FiColumns/> Sütunlar</button></div>
+          {loadedRange&&<div className="ev37-range-note">Yüklenen dönem: {formatDate(loadedRange.start)} – {formatDate(loadedRange.end)}{activeFilterCount>0?` · ${activeFilterCount} aktif filtre`:''}</div>}
+          <div className="ev37-scroll" ref={tableRef}>                <table className="ev37-table">
+                  <thead className="sticky top-0 z-10 bg-slate-950 text-left text-[10px] font-black uppercase tracking-[.11em] text-slate-300 dark:bg-[#080d14]">
+                    <tr>
+                      {isCol("tarih")&&<th className="px-4 py-3.5">Tarih</th>}
+                      {isCol("kargo_firmasi")&&<th className="px-4 py-3.5">Kargo Firması</th>}
+                      {isCol("gonderi_numarasi")&&<th className="px-4 py-3.5">Gönderi No</th>}
+                      {isCol("gonderen_firma")&&<th className="px-4 py-3.5">Gönderen Firma</th>}
+                      {isCol("irsaliye_adi")&&<th className="px-4 py-3.5">İrsaliye Adı</th>}
+                      {isCol("irsaliye_no")&&<th className="px-4 py-3.5">İrsaliye No</th>}
+                      {isCol("odak_evrak_no")&&<th className="px-4 py-3.5">Odak Evrak No</th>}
+                      {isCol("evrak_adedi")&&<th className="px-4 py-3.5 text-center">Evrak</th>}
+                      {isCol("actions")&&<th className="px-4 py-3.5 text-right">İşlem</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                    {visibleRows.length === 0 ? (
+                      <tr><td colSpan={Math.max(1,visibleColumns.length)} className="px-6 py-16 text-center"><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-white/5"><FiSearch size={23} /></div><div className="mt-3 text-sm font-black text-slate-600 dark:text-slate-300">Filtrelere uygun kayıt bulunamadı</div><div className="mt-1 text-xs text-slate-400">Filtreleri değiştirerek tekrar deneyin.</div></td></tr>
+                    ) : visibleRows.map((row, index) => (
+                      <tr key={row.id ?? `${page}-${index}`} className="cargo-row group bg-white transition hover:bg-sky-50/55 dark:bg-transparent dark:hover:bg-sky-500/[.055]" style={{ animationDelay: `${Math.min(index, 15) * 18}ms` }}>
+                        {isCol("tarih")&&<td className="whitespace-nowrap px-4 py-3 text-xs font-bold text-slate-500 dark:text-slate-400">{formatDate(row.tarih)}</td>}
+                        {isCol("kargo_firmasi")&&<td className="px-4 py-3"><div className="flex items-center gap-2"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-sky-600 transition group-hover:scale-105 dark:bg-sky-500/10 dark:text-sky-300"><FiTruck size={14} /></span><span className="max-w-[190px] truncate text-sm font-black text-slate-800 dark:text-slate-100" title={row.kargo_firmasi}>{row.kargo_firmasi || "—"}</span></div></td>}
+                        {isCol("gonderi_numarasi")&&<td className="px-4 py-3"><button onClick={() => setDetail({ title: "Gönderi Numarası", value: row.gonderi_numarasi })} className="max-w-[180px] truncate font-mono text-xs font-bold text-sky-700 hover:underline dark:text-sky-300" title={row.gonderi_numarasi}>{row.gonderi_numarasi || "—"}</button></td>}
+                        {isCol("gonderen_firma")&&<td className="px-4 py-3"><span className="block max-w-[230px] truncate text-sm font-semibold text-slate-700 dark:text-slate-200" title={row.gonderen_firma}>{row.gonderen_firma || "—"}</span></td>}
+                        {isCol("irsaliye_adi")&&<td className="px-4 py-3"><span className="inline-flex max-w-[220px] items-center gap-2 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-extrabold text-slate-700 dark:bg-white/5 dark:text-slate-200" title={row.irsaliye_adi}><FiFileText className="shrink-0 text-sky-500" /><span className="truncate">{row.irsaliye_adi || "—"}</span></span></td>}
+                        {isCol("irsaliye_no")&&<td className="px-4 py-3"><button onClick={() => setDetail({ title: "İrsaliye Numarası", value: row.irsaliye_no })} className="block max-w-[220px] truncate text-left text-xs font-bold text-sky-700 hover:underline dark:text-sky-300" title={row.irsaliye_no}>{row.irsaliye_no || "—"}</button></td>}
+                        {isCol("odak_evrak_no")&&<td className="px-4 py-3"><button onClick={() => setDetail({ title: "Odak Evrak Numarası", value: row.odak_evrak_no })} className="block max-w-[220px] truncate text-left text-xs font-bold text-slate-600 hover:text-sky-600 hover:underline dark:text-slate-300" title={row.odak_evrak_no}>{row.odak_evrak_no || "—"}</button></td>}
+                        {isCol("evrak_adedi")&&<td className="px-4 py-3 text-center"><span className="inline-flex min-w-9 justify-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-black text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">{row.evrak_adedi ?? 0}</span></td>}
+                        {isCol("actions")&&<td className="px-4 py-3"><div className="flex justify-end gap-1.5"><button onClick={() => copyRowAsImage(row)} className="grid h-9 w-9 place-items-center rounded-lg border border-sky-200 bg-sky-50 text-sky-600 transition hover:-translate-y-0.5 hover:border-sky-400 hover:bg-sky-100 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-400" title="Görsel olarak kopyala"><FiCopy /></button><button data-permission-action="edit" onClick={() => {if(allowed("edit"))openEdit(row);}} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-500 transition hover:-translate-y-0.5 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-600 dark:border-white/10 dark:hover:bg-amber-500/10" title="Düzenle"><FiEdit2 /></button><button data-permission-action="delete" onClick={() => deleteRow(row)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-500 transition hover:-translate-y-0.5 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 dark:border-white/10 dark:hover:bg-rose-500/10" title="Sil"><FiTrash2 /></button></div></td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+</div>
+          <footer className="ev37-pagination"><span>{filteredRows.length?fmt((page-1)*pageSize+1):'0'}–{fmt(Math.min(page*pageSize,filteredRows.length))} / {fmt(filteredRows.length)} kayıt</span><div><button className="evora-btn" aria-label="Önceki sayfa" disabled={page<=1} onClick={()=>setPage(p=>Math.max(1,p-1))}><FiChevronLeft/></button><strong>{page} / {pageCount}</strong><button className="evora-btn" aria-label="Sonraki sayfa" disabled={page>=pageCount} onClick={()=>setPage(p=>Math.min(pageCount,p+1))}><FiChevronRight/></button></div><label>Satır <select value={sizeMode} onChange={e=>setSizeMode(e.target.value)}><option value="auto">Otomatik ({fitRows})</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label></footer></section>
+        </>}
+      </div>
+      {active&&filtersOpen && <Modal title="Kargo filtreleri" subtitle="Yüklenen kayıtlar içinde arayın." onClose={()=>setFiltersOpen(false)} footer={<div className="ev37-actions"><button className="evora-btn" onClick={clearFilters}>Temizle</button><button className="evora-btn evora-btn--primary" onClick={()=>setFiltersOpen(false)}>Tamam</button></div>}>
                 <div className="border-b border-slate-200 bg-slate-50/70 p-4 dark:border-white/10 dark:bg-white/[.02]">
-                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+                  <div className="grid gap-3 md:grid-cols-2">
                   <div>
                     <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-slate-400"><FiFileText /> İrsaliye Adı</div>
-                    <Select isMulti value={selectedIrsaliye} options={irsaliyeOptions} onChange={(v) => handleSelect("irsaliye_adi", v)} styles={selectStyles(isDark)} placeholder="İrsaliye adı seç…" noOptionsMessage={() => "Sonuç yok"} />
+                    <Select isMulti value={selectedIrsaliye} options={irsaliyeOptions} onChange={(v) => handleSelect("irsaliye_adi", v)} styles={selectStyles(isDark)} menuPortalTarget={document.body} menuPosition="fixed" placeholder="İrsaliye adı seç…" noOptionsMessage={() => "Sonuç yok"} />
                   </div>
                   <div>
                     <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-slate-400"><FiTruck /> Kargo Firması</div>
-                    <Select isMulti value={selectedKargo} options={kargoOptions} onChange={(v) => handleSelect("kargo_firmasi", v)} styles={selectStyles(isDark)} placeholder="Kargo firması seç…" noOptionsMessage={() => "Sonuç yok"} />
+                    <Select isMulti value={selectedKargo} options={kargoOptions} onChange={(v) => handleSelect("kargo_firmasi", v)} styles={selectStyles(isDark)} menuPortalTarget={document.body} menuPosition="fixed" placeholder="Kargo firması seç…" noOptionsMessage={() => "Sonuç yok"} />
                   </div>
                   <div>
                     <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-slate-400"><FiSend /> Gönderen Firma</div>
-                    <Select isMulti value={selectedGonderen} options={gonderenOptions} onChange={(v) => handleSelect("gonderen_firma", v)} styles={selectStyles(isDark)} placeholder="Gönderen firma seç…" noOptionsMessage={() => "Sonuç yok"} />
+                    <Select isMulti value={selectedGonderen} options={gonderenOptions} onChange={(v) => handleSelect("gonderen_firma", v)} styles={selectStyles(isDark)} menuPortalTarget={document.body} menuPosition="fixed" placeholder="Gönderen firma seç…" noOptionsMessage={() => "Sonuç yok"} />
                   </div>
                   <label>
                     <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-slate-400"><FiSearch /> Gönderi No</div>
@@ -1008,106 +962,40 @@ export default function TumKargoBilgileri() {
                   </label>
                   </div>
                 </div>
-              )}
-
-              {suggestion && (
-                <div className="mx-4 mt-4 flex flex-col gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-sky-400/20 dark:bg-sky-500/10">
-                  <div className="flex items-start gap-3">
-                    <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-sky-600 shadow-sm dark:bg-white/10 dark:text-sky-300"><FiStar /></div>
-                    <div>
-                      <div className="text-sm font-black text-sky-900 dark:text-sky-100">Buna benzeyen {suggestion.variants.length} değer daha buldum</div>
-                      <div className="mt-1 text-xs font-medium text-sky-700/80 dark:text-sky-200/70">{suggestion.variants.slice(0, 4).join(" • ")}{suggestion.variants.length > 4 ? ` • +${suggestion.variants.length - 4}` : ""}</div>
-                      <div className="mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">Harf büyüklüğü, boşluk ve Türkçe karakter farklılıkları benzer kabul edildi.</div>
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 gap-2">
-                    <button onClick={() => setSuggestion(null)} className="rounded-xl px-3 py-2 text-xs font-black text-slate-500 transition hover:bg-white dark:hover:bg-white/5">Hayır</button>
-                    <button onClick={addSuggestedVariants} className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-black text-white shadow-md transition hover:-translate-y-0.5 hover:bg-sky-700"><FiCheck /> Filtreye Ekle</button>
-                  </div>
-                </div>
-              )}
-
-              <div className="overflow-x-auto">
-                <table className="min-w-[1450px] w-full border-collapse">
-                  <thead className="sticky top-0 z-10 bg-slate-950 text-left text-[10px] font-black uppercase tracking-[.11em] text-slate-300 dark:bg-[#080d14]">
-                    <tr>
-                      <th className="px-4 py-3.5">Tarih</th>
-                      <th className="px-4 py-3.5">Kargo Firması</th>
-                      <th className="px-4 py-3.5">Gönderi No</th>
-                      <th className="px-4 py-3.5">Gönderen Firma</th>
-                      <th className="px-4 py-3.5">İrsaliye Adı</th>
-                      <th className="px-4 py-3.5">İrsaliye No</th>
-                      <th className="px-4 py-3.5">Odak Evrak No</th>
-                      <th className="px-4 py-3.5 text-center">Evrak</th>
-                      <th className="px-4 py-3.5 text-right">İşlem</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                    {visibleRows.length === 0 ? (
-                      <tr><td colSpan={9} className="px-6 py-16 text-center"><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-white/5"><FiSearch size={23} /></div><div className="mt-3 text-sm font-black text-slate-600 dark:text-slate-300">Filtrelere uygun kayıt bulunamadı</div><div className="mt-1 text-xs text-slate-400">Filtreleri değiştirerek tekrar deneyin.</div></td></tr>
-                    ) : visibleRows.map((row, index) => (
-                      <tr key={row.id ?? `${page}-${index}`} className="cargo-row group bg-white transition hover:bg-sky-50/55 dark:bg-transparent dark:hover:bg-sky-500/[.055]" style={{ animationDelay: `${Math.min(index, 15) * 18}ms` }}>
-                        <td className="whitespace-nowrap px-4 py-3 text-xs font-bold text-slate-500 dark:text-slate-400">{formatDate(row.tarih)}</td>
-                        <td className="px-4 py-3"><div className="flex items-center gap-2"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-sky-600 transition group-hover:scale-105 dark:bg-sky-500/10 dark:text-sky-300"><FiTruck size={14} /></span><span className="max-w-[190px] truncate text-sm font-black text-slate-800 dark:text-slate-100" title={row.kargo_firmasi}>{row.kargo_firmasi || "—"}</span></div></td>
-                        <td className="px-4 py-3"><button onClick={() => setDetail({ title: "Gönderi Numarası", value: row.gonderi_numarasi })} className="max-w-[180px] truncate font-mono text-xs font-bold text-sky-700 hover:underline dark:text-sky-300" title={row.gonderi_numarasi}>{row.gonderi_numarasi || "—"}</button></td>
-                        <td className="px-4 py-3"><span className="block max-w-[230px] truncate text-sm font-semibold text-slate-700 dark:text-slate-200" title={row.gonderen_firma}>{row.gonderen_firma || "—"}</span></td>
-                        <td className="px-4 py-3"><span className="inline-flex max-w-[220px] items-center gap-2 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-extrabold text-slate-700 dark:bg-white/5 dark:text-slate-200" title={row.irsaliye_adi}><FiFileText className="shrink-0 text-sky-500" /><span className="truncate">{row.irsaliye_adi || "—"}</span></span></td>
-                        <td className="px-4 py-3"><button onClick={() => setDetail({ title: "İrsaliye Numarası", value: row.irsaliye_no })} className="block max-w-[220px] truncate text-left text-xs font-bold text-sky-700 hover:underline dark:text-sky-300" title={row.irsaliye_no}>{row.irsaliye_no || "—"}</button></td>
-                        <td className="px-4 py-3"><button onClick={() => setDetail({ title: "Odak Evrak Numarası", value: row.odak_evrak_no })} className="block max-w-[220px] truncate text-left text-xs font-bold text-slate-600 hover:text-sky-600 hover:underline dark:text-slate-300" title={row.odak_evrak_no}>{row.odak_evrak_no || "—"}</button></td>
-                        <td className="px-4 py-3 text-center"><span className="inline-flex min-w-9 justify-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-black text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">{row.evrak_adedi ?? 0}</span></td>
-                        <td className="px-4 py-3"><div className="flex justify-end gap-1.5"><button onClick={() => copyRowAsImage(row)} className="grid h-9 w-9 place-items-center rounded-lg border border-sky-200 bg-sky-50 text-sky-600 transition hover:-translate-y-0.5 hover:border-sky-400 hover:bg-sky-100 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-400" title="Görsel olarak kopyala"><FiCopy /></button><button onClick={() => openEdit(row)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-500 transition hover:-translate-y-0.5 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-600 dark:border-white/10 dark:hover:bg-amber-500/10" title="Düzenle"><FiEdit2 /></button><button onClick={() => deleteRow(row)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-500 transition hover:-translate-y-0.5 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 dark:border-white/10 dark:hover:bg-rose-500/10" title="Sil"><FiTrash2 /></button></div></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex flex-col gap-3 border-t border-slate-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
-                <div className="text-xs font-semibold text-slate-400">{filteredRows.length.toLocaleString("tr-TR")} kaydın {filteredRows.length ? ((page - 1) * PAGE_SIZE + 1).toLocaleString("tr-TR") : 0}–{Math.min(page * PAGE_SIZE, filteredRows.length).toLocaleString("tr-TR")} arası gösteriliyor.</div>
-                <div className="flex items-center gap-2">
-                  <button disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-500 transition hover:border-sky-300 hover:text-sky-600 disabled:opacity-30 dark:border-white/10"><FiChevronLeft /></button>
-                  <span className="min-w-24 text-center text-xs font-black text-slate-600 dark:text-slate-300">{page} / {pageCount}</span>
-                  <button disabled={page >= pageCount} onClick={() => setPage((p) => Math.min(pageCount, p + 1))} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-500 transition hover:border-sky-300 hover:text-sky-600 disabled:opacity-30 dark:border-white/10"><FiChevronRight /></button>
-                </div>
-              </div>
-            </section>
-          </div>
-        )}
-      </div>
-
-
-      {columnsOpen && <Modal title="Kolon Yönetimi" subtitle="Tabloda görmek istediğiniz alanları seçin. Seçiminiz bu tarayıcıda kaydedilir." onClose={()=>setColumnsOpen(false)} footer={<div className="flex justify-between"><button onClick={()=>setVisibleColumns(DEFAULT_COLUMNS)} className="text-sm font-black text-slate-500">Tümünü Göster</button><button onClick={()=>setColumnsOpen(false)} className="rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-black text-white">Uygula</button></div>}>
-        <div className="grid gap-2 sm:grid-cols-2">{ALL_COLUMNS.map(([key,label])=><button key={key} onClick={()=>setVisibleColumns(v=>v.includes(key)?v.filter(x=>x!==key):[...v,key])} className={cx("flex items-center justify-between rounded-xl border px-3 py-3 text-sm font-bold transition",visibleColumns.includes(key)?"border-sky-200 bg-sky-50 text-sky-700 dark:bg-sky-500/10":"border-slate-200 text-slate-400 dark:border-white/10")}><span>{label}</span>{visibleColumns.includes(key)?<FiEye/>:<FiEyeOff/>}</button>)}</div>
+                {suggestion&&<div className="ev37-variant"><strong>Benzer yazımlar bulundu</strong><p>{suggestion.variants.join(' · ')}</p><div className="ev37-actions"><button className="evora-btn" onClick={()=>setSuggestion(null)}>Vazgeç</button><button className="evora-btn evora-btn--primary" onClick={addSuggestedVariants}>Filtreye ekle</button></div></div>}
+              </Modal>}
+      {active&&columnsOpen && <Modal title="Kolon Yönetimi" subtitle="Tabloda görmek istediğiniz alanları seçin. Seçiminiz bu tarayıcıda kaydedilir." onClose={()=>setColumnsOpen(false)} footer={<div className="flex justify-between"><button onClick={()=>setVisibleColumns(DEFAULT_COLUMNS)} className="text-sm font-black text-slate-500">Tümünü Göster</button><button onClick={()=>setColumnsOpen(false)} className="rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-black text-white">Uygula</button></div>}>
+        <div className="grid gap-2 sm:grid-cols-2">{ALL_COLUMNS.map(([key,label])=><button key={key} onClick={()=>setVisibleColumns(v=>v.includes(key)?(v.length>1?v.filter(x=>x!==key):v):[...v,key])} className={cx("flex items-center justify-between rounded-xl border px-3 py-3 text-sm font-bold transition",visibleColumns.includes(key)?"border-sky-200 bg-sky-50 text-sky-700 dark:bg-sky-500/10":"border-slate-200 text-slate-400 dark:border-white/10")}><span>{label}</span>{visibleColumns.includes(key)?<FiEye/>:<FiEyeOff/>}</button>)}</div>
         <p className="mt-4 text-xs text-slate-400">Not: Kolon görünürlüğü kaydedilir; tablo dışa aktarma verisinin tamamını korur.</p>
       </Modal>}
 
-      {excelPreviewOpen && <Modal wide title="Excel Ön İzleme" subtitle={`${filteredRows.length.toLocaleString("tr-TR")} filtrelenmiş kayıt dışa aktarılacak.`} onClose={()=>setExcelPreviewOpen(false)} footer={<div className="flex justify-end gap-2"><button onClick={()=>setExcelPreviewOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-black dark:border-white/10">Vazgeç</button><button onClick={async()=>{setExcelPreviewOpen(false);await exportExcel();}} className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-500 px-4 py-2.5 text-sm font-black text-white"><FiDownload/> Excel'i İndir</button></div>}>
+      {active&&excelPreviewOpen && <Modal wide title="Excel Ön İzleme" subtitle={`${filteredRows.length.toLocaleString("tr-TR")} filtrelenmiş kayıt dışa aktarılacak.`} onClose={()=>setExcelPreviewOpen(false)} footer={<div className="flex justify-end gap-2"><button onClick={()=>setExcelPreviewOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-black dark:border-white/10">Vazgeç</button><button onClick={async()=>{setExcelPreviewOpen(false);await exportExcel();}} className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-500 px-4 py-2.5 text-sm font-black text-white"><FiDownload/> Excel'i İndir</button></div>}>
         <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4"><Kpi icon={FiLayers} label="Kayıt" value={filteredRows.length}/><Kpi icon={FiFileText} label="Evrak" value={totalDocuments}/><Kpi icon={FiTruck} label="Kargo" value={uniqueCargo}/><Kpi icon={FiUsers} label="Gönderen" value={uniqueSender}/></div>
         <div className="overflow-auto rounded-2xl border border-slate-200 dark:border-white/10"><table className="min-w-full text-xs"><thead className="bg-slate-950 text-white"><tr>{["Tarih","Kargo","Gönderen","İrsaliye Adı","İrsaliye No"].map(h=><th key={h} className="px-3 py-3 text-left">{h}</th>)}</tr></thead><tbody>{filteredRows.slice(0,12).map((r,i)=><tr key={i} className="border-t border-slate-100 dark:border-white/5"><td className="px-3 py-2">{formatDate(r.tarih)}</td><td className="px-3 py-2">{r.kargo_firmasi}</td><td className="px-3 py-2">{r.gonderen_firma}</td><td className="px-3 py-2">{r.irsaliye_adi}</td><td className="px-3 py-2">{r.irsaliye_no}</td></tr>)}</tbody></table></div>
         {filteredRows.length>12&&<div className="mt-3 text-center text-xs font-bold text-slate-400">Ön izlemede ilk 12 kayıt gösteriliyor. Excel dosyasında {filteredRows.length.toLocaleString("tr-TR")} kaydın tamamı olacak.</div>}
       </Modal>}
 
-      {qualityOpen && <Modal wide title="Veri Kalite Merkezi" subtitle="Aynı anlama gelebilecek farklı yazımları inceleyin; analizde birleştirin veya onayla veritabanında standartlaştırın." onClose={()=>setQualityOpen(false)}>
+      {active&&qualityOpen && <Modal wide title="Veri Kalite Merkezi" subtitle="Aynı anlama gelebilecek farklı yazımları inceleyin; analizde birleştirin veya onayla veritabanında standartlaştırın." onClose={()=>setQualityOpen(false)}>
         <div className="space-y-3">{qualityFamilies.length?qualityFamilies.map((f,i)=><motion.div layout key={`${f.field}-${f.key}`} className="rounded-2xl border border-slate-200 p-4 dark:border-white/10">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"><div><div className="text-[10px] font-black uppercase tracking-wider text-sky-500">{FIELD_META[f.field]?.label}</div><div className="mt-1 text-sm font-black text-slate-800 dark:text-white">Önerilen standart: {f.canonical}</div><div className="mt-2 flex flex-wrap gap-1.5">{f.variants.map(v=><span key={v} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600 dark:bg-white/5 dark:text-slate-300">{v}</span>)}</div></div>
           <div className="flex shrink-0 gap-2"><button onClick={()=>handleSelect(f.field,f.variants.map(v=>({value:v,label:v})))} className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-black text-sky-700 dark:bg-sky-500/10">Birleştirilmiş Analiz</button><button onClick={()=>fixQualityFamily(f)} className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-black text-white dark:bg-white dark:text-slate-950">Veritabanında Düzelt</button></div></div>
         </motion.div>):<div className="rounded-2xl bg-emerald-50 p-6 text-center text-sm font-black text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">Benzer yazılmış değer ailesi bulunamadı.</div>}</div>
       </Modal>}
 
-      {comparisonOpen && <Modal wide title="Karşılaştırma Modu" subtitle="Yüklü tarih aralığında iki kargo firmasını yan yana karşılaştırın." onClose={()=>setComparisonOpen(false)}>
+      {active&&comparisonOpen && <Modal wide title="Karşılaştırma Modu" subtitle="Yüklü tarih aralığında iki kargo firmasını yan yana karşılaştırın." onClose={()=>setComparisonOpen(false)}>
         <div className="grid gap-4 md:grid-cols-2">{[["A",compareA,setCompareA],["B",compareB,setCompareB]].map(([label,val,setter])=><label key={label}><div className="mb-1.5 text-[11px] font-black uppercase text-slate-400">Firma {label}</div><select value={val} onChange={e=>setter(e.target.value)} className="h-12 w-full rounded-xl border border-slate-200 bg-white px-3 font-bold dark:border-white/10 dark:bg-[#0d141f]">{uniqueValues(filteredRows,"kargo_firmasi").map(v=><option key={v}>{v}</option>)}</select></label>)}</div>
         <div className="mt-5 grid gap-3 sm:grid-cols-3"><Kpi icon={FiTruck} label={compareA||"Firma A"} value={comparison.a}/><Kpi icon={FiTruck} label={compareB||"Firma B"} value={comparison.b}/><Kpi icon={FiTrendingUp} label="Fark" value={`${comparison.diff>0?"+":""}${comparison.diff} (${comparison.pct}%)`}/></div>
         <div className="mt-5 h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={[{name:compareA||"A",count:comparison.a},{name:compareB||"B",count:comparison.b}]}><CartesianGrid strokeDasharray="3 3" opacity={.15}/><XAxis dataKey="name"/><YAxis/><Tooltip/><Bar dataKey="count" fill="#0ea5e9" radius={[10,10,0,0]}/></BarChart></ResponsiveContainer></div>
       </Modal>}
 
-      {detail && (
+      {active&&detail && (
         <Modal title={detail.title} subtitle="Uzun değerleri görüntüleyebilir veya kopyalayabilirsiniz." onClose={() => setDetail(null)} footer={<div className="flex justify-end gap-2"><button onClick={() => copy(detail.value)} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-black text-white transition hover:bg-sky-600 dark:bg-white dark:text-slate-950"><FiCopy /> Kopyala</button></div>}>
           <div className="whitespace-pre-wrap break-words rounded-2xl bg-slate-50 p-4 font-mono text-sm leading-6 text-slate-700 dark:bg-black/20 dark:text-slate-200">{detail.value || "—"}</div>
         </Modal>
       )}
 
-      {editing && (
-        <Modal wide title="Kargo Kaydını Düzenle" subtitle="Kayda ait tüm bilgiler tek ekranda. Uzun evrak alanlarını da eksiksiz görüp düzenleyebilirsiniz." onClose={() => setEditing(null)} footer={<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><button onClick={() => deleteRow(editing)} className="inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-black text-rose-600 transition hover:bg-rose-50 dark:hover:bg-rose-500/10"><FiTrash2 /> Kaydı Sil</button><div className="flex gap-2"><button onClick={() => setEditing(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-black text-slate-600 dark:border-white/10 dark:text-slate-300">Vazgeç</button><button onClick={saveEdit} className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-black text-white transition hover:bg-sky-700"><FiSave /> Tüm Değişiklikleri Güncelle</button></div></div>}>
+      {active&&editing && (
+        <Modal wide title="Kargo Kaydını Düzenle" subtitle="Kayda ait tüm bilgiler tek ekranda. Uzun evrak alanlarını da eksiksiz görüp düzenleyebilirsiniz." onClose={() => setEditing(null)} footer={<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><button onClick={() => deleteRow(editing)} className="inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-black text-rose-600 transition hover:bg-rose-50 dark:hover:bg-rose-500/10"><FiTrash2 /> Kaydı Sil</button><div className="flex gap-2"><button onClick={() => setEditing(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-black text-slate-600 dark:border-white/10 dark:text-slate-300">Vazgeç</button><button disabled={!!busy} data-permission-action="save" onClick={saveEdit} className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-black text-white transition hover:bg-sky-700"><FiSave /> Tüm Değişiklikleri Güncelle</button></div></div>}>
           <div className="mb-5 rounded-2xl border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-500/20 dark:bg-sky-500/5">
             <div className="flex items-start gap-3">
               <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-600 text-white"><FiEdit2 /></div>

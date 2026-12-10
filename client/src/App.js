@@ -1,4 +1,5 @@
-﻿import React, { useEffect } from "react";
+import { EvoraToastHost } from "./EvoraFeedback";
+import React, { useEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 
 import useDarkMode from "./hooks/useDarkMode";
@@ -22,6 +23,7 @@ function App() {
                     <Route path="*" element={<Navigate to="/app/anasayfa" replace />} />
                 </Routes>
             </Router>
+            <EvoraToastHost />
         </div>
     );
 }

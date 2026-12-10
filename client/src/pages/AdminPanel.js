@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Layout from "../components/Layout";
+import DemoModeBanner from "../components/DemoModeBanner";
 import useDarkMode from "../hooks/useDarkMode";
 import {
     Activity,
@@ -16,21 +17,22 @@ import {
     UserCog,
     FlaskConical,
     Users,
-    X,
 } from "lucide-react";
 import {
     ACTION_DEFINITIONS,
+    ROLE_LABELS, ROLE_ROSTER, resolveRole, createRoleAccess,
     SCREEN_GROUPS,
     createAllActionPermissions,
     createAllScreenPermissions,
-    createDefaultAccessForUser,
     isAdminUsername,
     normalizeUsername,
 } from "../permissions/permissionCatalog";
 import { deleteAdminUser, fetchAdminUsers, saveAdminUser } from "../services/permissionService";
 import { isDemoMode } from "../supabaseClient";
 import { resetDemoDatabase } from "../demo/demoSupabase";
-import AdminOperations from "../components/AdminOperations";
+import { EvoraLoading, evoraToast } from "../EvoraFeedback";
+import EvoraConfirm from "../EvoraConfirm";
+import "../evora-management.css";
 import { logAudit } from "../services/operationsHub";
 
 const emptyForm = () => ({
@@ -60,6 +62,7 @@ export default function AdminPanel() {
     const [saving, setSaving] = useState(false);
     const [query, setQuery] = useState("");
     const [message, setMessage] = useState(null);
+    useEffect(()=>{if(message) evoraToast(message.type,message.text);},[message]);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [openGroups, setOpenGroups] = useState(() => Object.fromEntries(SCREEN_GROUPS.map((g) => [g.label, true])));
 
@@ -115,7 +118,8 @@ export default function AdminPanel() {
         if (isAdminUsername(form.username)) return;
         setForm((prev) => {
             const next = clone(prev);
-            next.screens[path] = value;
+            next.screens[path] = !!createRoleAccess(resolveRole(next.username,next.role)).screens[path] && (path==="/anasayfa" || value);
+            next.actions[path] = next.actions[path] || {};
             if (!value) {
                 ACTION_DEFINITIONS.forEach((action) => { next.actions[path][action.key] = false; });
             } else {
@@ -142,12 +146,14 @@ export default function AdminPanel() {
         setForm((prev) => {
             const next = clone(prev);
             Object.keys(next.screens).forEach((path) => {
-                if (["/ticket-yonetimi", "/yonetim-paneli"].includes(path)) {
+                if (!createRoleAccess(resolveRole(next.username,next.role)).screens[path] || SCREEN_GROUPS.some(g=>g.adminOnly&&g.screens.some(s=>s.path===path))) {
                     next.screens[path] = false;
+                    next.actions[path] = Object.fromEntries(ACTION_DEFINITIONS.map(a=>[a.key,false]));
                     return;
                 }
-                next.screens[path] = value;
-                ACTION_DEFINITIONS.forEach((action) => { next.actions[path][action.key] = value; });
+                next.screens[path] = path==="/anasayfa" || value;
+                next.actions[path] = next.actions[path] || {};
+                ACTION_DEFINITIONS.forEach((action) => { next.actions[path][action.key] = value && !!createRoleAccess(resolveRole(next.username,next.role)).actions[path]?.[action.key]; });
             });
             return next;
         });
@@ -166,7 +172,7 @@ export default function AdminPanel() {
 
     const applyLegacyPreset = () => {
         if (!form.username || isAdminUsername(form.username)) return;
-        const defaults = createDefaultAccessForUser(form.username);
+        const defaults = createRoleAccess(resolveRole(form.username,form.role));
         setForm((prev) => ({ ...prev, screens: clone(defaults.screens), actions: clone(defaults.actions) }));
     };
 
@@ -223,17 +229,15 @@ export default function AdminPanel() {
     }
 
     return (
-        <Layout>
-            <div className="min-h-screen bg-slate-50 p-4 text-slate-900 dark:bg-[#0b1220] dark:text-slate-100 sm:p-6 lg:p-8">
-                <div className="mx-auto max-w-[1780px]">
-                    <header className="relative overflow-hidden rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-sm dark:border-white/[.08] dark:bg-[#111927] sm:p-6">
-                        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-sky-600 via-cyan-400 to-emerald-400" />
+        <div className="evm-page evm-admin"><DemoModeBanner/>
+                <div className="evm-admin-body">
+                    <header className="evm-admin-head">
                         <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
                             <div className="flex items-start gap-4">
                                 <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-sky-600 to-cyan-400 text-white shadow-lg shadow-sky-500/20"><UserCog size={23} /></div>
                                 <div>
                                     <div className="text-[9px] font-black uppercase tracking-[.15em] text-sky-600 dark:text-sky-300">Sistem Yönetimi</div>
-                                    <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950 dark:text-white sm:text-3xl">Kullanıcı & Yetki Yönetimi</h1>
+                                    <h1 className="mt-1 text-xl font-bold tracking-tight text-slate-950 dark:text-white">Kullanıcı & Yetki Yönetimi</h1>
                                     <p className="mt-1 max-w-3xl text-sm font-medium text-slate-500 dark:text-slate-400">Kullanıcı hesaplarını, ekran erişimlerini ve ekran bazlı işlem/buton izinlerini tek noktadan yönetin.</p>
                                 </div>
                             </div>
@@ -259,51 +263,45 @@ export default function AdminPanel() {
                         </div>
                     </header>
 
-                    <section className="mt-4 grid gap-3 sm:grid-cols-3">
+                    <section className="evm-admin-metrics grid gap-2 grid-cols-3">
                         {[
                             ["Toplam Kullanıcı", users.length, Users],
                             ["Aktif Kullanıcı", users.filter((u) => u.active).length, Activity],
                             ["Admin Yetkisi", "Tam Erişim", ShieldCheck],
                         ].map(([label, value, Icon]) => (
-                            <div key={label} className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-white/[.08] dark:bg-[#111927]">
+                            <div key={label} className="rounded-lg border border-slate-200/80 bg-white p-2 dark:border-white/[.08] dark:bg-[#111927]">
                                 <div className="flex items-center justify-between"><div><div className="text-[9px] font-black uppercase tracking-[.12em] text-slate-400">{label}</div><div className="mt-1 text-xl font-black text-slate-950 dark:text-white">{value}</div></div><div className="grid h-10 w-10 place-items-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300"><Icon size={18} /></div></div>
                             </div>
                         ))}
                     </section>
 
-                    {message && (
-                        <div className={`mt-4 flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-bold ${message.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300" : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"}`}>
-                            <span>{message.text}</span><button onClick={() => setMessage(null)}><X size={15} /></button>
-                        </div>
-                    )}
-
-                    <div className="mt-4 grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
-                        <aside className="rounded-[22px] border border-slate-200/80 bg-white p-4 shadow-sm dark:border-white/[.08] dark:bg-[#111927] xl:sticky xl:top-4 xl:self-start">
+                    <div className="evm-admin-grid">
+                        <aside className="evm-panel evm-admin-users p-3">
                             <div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Kullanıcı ara..." className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs font-bold outline-none focus:border-sky-400 dark:border-white/10 dark:bg-[#0d141f] dark:text-white" /></div>
-                            <div className="mt-3 max-h-[68vh] space-y-1 overflow-y-auto pr-1">
+                            <div className="evm-user-scroll mt-2 space-y-1">
                                 {loading ? <div className="p-5 text-center text-xs font-bold text-slate-400">Kullanıcılar yükleniyor...</div> : filteredUsers.map((user) => {
                                     const active = !form.isNew && user.username === selectedUsername;
                                     return <button key={user.username} onClick={() => selectUser(user)} className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition ${active ? "border-sky-300 bg-sky-50 dark:border-sky-500/20 dark:bg-sky-500/[.07]" : "border-transparent hover:bg-slate-50 dark:hover:bg-white/[.03]"}`}>
                                         <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-100 text-xs font-black text-slate-600 dark:bg-white/[.06] dark:text-slate-300">{user.displayName?.slice(0, 1)?.toLocaleUpperCase("tr-TR")}</div>
-                                        <div className="min-w-0 flex-1"><div className="truncate text-xs font-black text-slate-800 dark:text-slate-100">{user.displayName}</div><div className="mt-0.5 truncate text-[10px] font-semibold text-slate-400">@{user.username}</div></div>
+                                        <div className="min-w-0 flex-1"><div className="truncate text-xs font-black text-slate-800 dark:text-slate-100">{user.displayName}</div><div className="mt-0.5 truncate text-[10px] font-semibold text-slate-400">@{user.username} · {ROLE_LABELS[user.role] || ROLE_LABELS.user}</div></div>
                                         <span className={`h-2 w-2 rounded-full ${user.active ? "bg-emerald-500" : "bg-slate-300"}`} />
                                     </button>;
                                 })}
                             </div>
                         </aside>
 
-                        <main className="space-y-4">
-                            <section className="rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-sm dark:border-white/[.08] dark:bg-[#111927]">
+                        <main className="evm-admin-editor">
+                            <section className="evm-panel p-3">
                                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                                     <div><div className="text-[9px] font-black uppercase tracking-[.12em] text-sky-600 dark:text-sky-300">{form.isNew ? "Yeni Hesap" : "Kullanıcı Bilgileri"}</div><h2 className="mt-1 text-lg font-black text-slate-900 dark:text-white">{form.isNew ? "Yeni kullanıcı oluştur" : form.displayName || form.username}</h2></div>
                                     {!form.isNew && <div className="flex items-center gap-2"><span className="rounded-xl bg-slate-100 px-3 py-2 text-[10px] font-black text-slate-500 dark:bg-white/[.05] dark:text-slate-300">{visibleScreenCount} ekran · {enabledActionCount} işlem izni</span>{!isAdminUsername(form.username) && <button onClick={() => setConfirmDelete(true)} className="grid h-9 w-9 place-items-center rounded-xl border border-rose-200 bg-rose-50 text-rose-500 hover:bg-rose-100 dark:border-rose-500/20 dark:bg-rose-500/10"><Trash2 size={15} /></button>}</div>}
                                 </div>
 
-                                <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                                    <label><span className="mb-1.5 block text-[10px] font-black uppercase tracking-[.1em] text-slate-400">Kullanıcı Adı</span><input disabled={isAdminUsername(form.username) && !form.isNew} value={form.username} onChange={(e) => setForm((p) => ({ ...p, username: normalizeUsername(e.target.value) }))} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-none focus:border-sky-400 disabled:opacity-60 dark:border-white/10 dark:bg-[#0d141f] dark:text-white" /></label>
+                                <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+                                    <label><span className="mb-1.5 block text-[10px] font-black uppercase tracking-[.1em] text-slate-400">Kullanıcı Adı</span><input disabled={!form.isNew} value={form.username} onChange={(e) => setForm((p) => ({ ...p, username: normalizeUsername(e.target.value) }))} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-none focus:border-sky-400 disabled:opacity-60 dark:border-white/10 dark:bg-[#0d141f] dark:text-white" /></label>
                                     <label><span className="mb-1.5 block text-[10px] font-black uppercase tracking-[.1em] text-slate-400">Ad Soyad</span><input value={form.displayName} onChange={(e) => setForm((p) => ({ ...p, displayName: e.target.value }))} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-none focus:border-sky-400 dark:border-white/10 dark:bg-[#0d141f] dark:text-white" /></label>
-                                    <label><span className="mb-1.5 block text-[10px] font-black uppercase tracking-[.1em] text-slate-400">Şifre</span><div className="relative"><KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input type="text" value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm font-bold outline-none focus:border-sky-400 dark:border-white/10 dark:bg-[#0d141f] dark:text-white" /></div></label>
-                                    <label><span className="mb-1.5 block text-[10px] font-black uppercase tracking-[.1em] text-slate-400">Rol</span><select disabled={isAdminUsername(form.username)} value={form.role} onChange={(e) => setForm((p) => ({ ...p, role: e.target.value }))} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-none focus:border-sky-400 disabled:opacity-60 dark:border-white/10 dark:bg-[#0d141f] dark:text-white"><option value="user">Kullanıcı</option><option value="operator">Operasyon</option><option value="viewer">Görüntüleyici</option><option value="manager">Yönetici</option></select></label>
+                                    <label><span className="mb-1.5 block text-[10px] font-black uppercase tracking-[.1em] text-slate-400">Şifre</span><div className="relative"><KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm font-bold outline-none focus:border-sky-400 dark:border-white/10 dark:bg-[#0d141f] dark:text-white" /></div></label>
+                                    <label><span className="mb-1.5 block text-[10px] font-black uppercase tracking-[.1em] text-slate-400">Rol</span><select disabled={Object.prototype.hasOwnProperty.call(ROLE_ROSTER,normalizeUsername(form.username))} value={resolveRole(form.username,form.role)} onChange={(e) => {const role=e.target.value;const d=createRoleAccess(role);setForm(p=>({...p,role,screens:d.screens,actions:d.actions}));}} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-none focus:border-sky-400 disabled:opacity-60 dark:border-white/10 dark:bg-[#0d141f] dark:text-white">{Object.entries(ROLE_LABELS).filter(([k])=>k!=="admin"||isAdminUsername(form.username)).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
                                 </div>
 
                                 <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4 dark:border-white/[.06]">
@@ -312,27 +310,28 @@ export default function AdminPanel() {
                                 </div>
                             </section>
 
-                            <section className="rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-sm dark:border-white/[.08] dark:bg-[#111927]">
+                            <section className="evm-panel p-3">
                                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                                     <div><div className="text-[9px] font-black uppercase tracking-[.12em] text-sky-600 dark:text-sky-300">Ekran & Buton Yetkileri</div><h2 className="mt-1 text-lg font-black text-slate-900 dark:text-white">Hangi ekranı görebilir, hangi işlemi yapabilir?</h2><p className="mt-1 text-xs font-medium text-slate-500 dark:text-slate-400">Ekran kapalıysa sidebar’da görünmez ve URL ile de açılamaz.</p></div>
-                                    {!isAdminUsername(form.username) && <div className="flex flex-wrap gap-2"><button onClick={() => setAllScreens(true)} className="h-9 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-[10px] font-black text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">Tüm Yetkiler</button><button onClick={setViewOnly} className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-[10px] font-black text-slate-500 dark:border-white/10 dark:bg-white/[.04] dark:text-slate-300">Sadece Görüntüle</button><button onClick={applyLegacyPreset} className="h-9 rounded-xl border border-sky-200 bg-sky-50 px-3 text-[10px] font-black text-sky-700 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-300">Eski Yetkisini Getir</button><button onClick={() => setAllScreens(false)} className="h-9 rounded-xl border border-rose-200 bg-rose-50 px-3 text-[10px] font-black text-rose-600 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">Tümünü Kapat</button></div>}
+                                    {!isAdminUsername(form.username) && <div className="flex flex-wrap gap-2"><button onClick={() => setAllScreens(true)} className="h-9 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-[10px] font-black text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">Tüm Yetkiler</button><button onClick={setViewOnly} className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-[10px] font-black text-slate-500 dark:border-white/10 dark:bg-white/[.04] dark:text-slate-300">Sadece Görüntüle</button><button onClick={applyLegacyPreset} className="h-9 rounded-xl border border-sky-200 bg-sky-50 px-3 text-[10px] font-black text-sky-700 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-300">Rol Yetkilerini Getir</button><button onClick={() => setAllScreens(false)} className="h-9 rounded-xl border border-rose-200 bg-rose-50 px-3 text-[10px] font-black text-rose-600 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">Tümünü Kapat</button></div>}
                                 </div>
 
-                                <div className="mt-5 space-y-3">
+                                <div className="mt-3 space-y-2">
                                     {SCREEN_GROUPS.map((group) => (
                                         <div key={group.label} className="overflow-hidden rounded-2xl border border-slate-200 dark:border-white/[.07]">
                                             <button onClick={() => setOpenGroups((old) => ({ ...old, [group.label]: !old[group.label] }))} className="flex h-11 w-full items-center justify-between bg-slate-50 px-4 text-xs font-black text-slate-700 dark:bg-[#0d141f] dark:text-slate-200"><span>{group.label}{group.adminOnly && <span className="ml-2 rounded-md bg-amber-100 px-2 py-0.5 text-[8px] text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">ADMIN ÖZEL</span>}</span><ChevronDown size={15} className={`transition ${openGroups[group.label] ? "" : "-rotate-90"}`} /></button>
-                                            {openGroups[group.label] && <div className="overflow-x-auto"><table className="w-full min-w-[980px] border-collapse"><thead><tr className="border-t border-slate-200 bg-white text-[8px] font-black uppercase tracking-[.08em] text-slate-400 dark:border-white/[.06] dark:bg-[#111927]"><th className="px-4 py-3 text-left">Ekran</th><th className="px-3 py-3 text-center">Gör</th>{ACTION_DEFINITIONS.map((action) => <th key={action.key} className="px-2 py-3 text-center">{action.short}</th>)}</tr></thead><tbody>{group.screens.map((screen) => {
-                                                const locked = group.adminOnly || isAdminUsername(form.username);
-                                                const visible = isAdminUsername(form.username) ? true : !!form.screens?.[screen.path];
-                                                return <tr key={screen.path} className="border-t border-slate-100 dark:border-white/[.05]"><td className="px-4 py-3"><div className="text-xs font-black text-slate-800 dark:text-slate-100">{screen.title}</div><div className="mt-0.5 text-[9px] font-semibold text-slate-400">{screen.path}</div></td><td className="px-3 py-3 text-center"><PermissionToggle value={visible} disabled={locked} onChange={(v) => setScreen(screen.path, v)} /></td>{ACTION_DEFINITIONS.map((action) => <td key={action.key} className="px-2 py-3 text-center"><PermissionToggle value={isAdminUsername(form.username) ? true : !!form.actions?.[screen.path]?.[action.key]} disabled={locked || !visible} onChange={(v) => setAction(screen.path, action.key, v)} /></td>)}</tr>;
+                                            {openGroups[group.label] && <div className="overflow-x-auto"><table className="w-full min-w-[680px] border-collapse"><thead><tr className="border-t border-slate-200 bg-white text-[8px] font-black uppercase tracking-[.08em] text-slate-400 dark:border-white/[.06] dark:bg-[#111927]"><th className="px-2 py-2 text-left">Ekran</th><th className="px-2 py-2 text-center">Gör</th>{ACTION_DEFINITIONS.map((action) => <th key={action.key} className="px-1 py-2 text-center">{action.short}</th>)}</tr></thead><tbody>{group.screens.map((screen) => {
+                                                const locked = group.adminOnly || isAdminUsername(form.username) || !createRoleAccess(resolveRole(form.username,form.role)).screens[screen.path] || screen.path==="/anasayfa";
+                                                const defaults = createRoleAccess(resolveRole(form.username,form.role));
+                                                const visible = isAdminUsername(form.username) ? true : !!defaults.screens[screen.path] && (screen.path==="/anasayfa" || !!form.screens?.[screen.path]);
+                                                return <tr key={screen.path} className="border-t border-slate-100 dark:border-white/[.05]"><td className="px-2 py-2"><div className="text-xs font-black text-slate-800 dark:text-slate-100">{screen.title}</div><div className="mt-0.5 text-[9px] font-semibold text-slate-400">{screen.path}</div></td><td className="px-2 py-2 text-center"><PermissionToggle value={visible} disabled={locked} onChange={(v) => setScreen(screen.path, v)} /></td>{ACTION_DEFINITIONS.map((action) => <td key={action.key} className="px-1 py-2 text-center"><PermissionToggle value={isAdminUsername(form.username) ? true : !!form.actions?.[screen.path]?.[action.key]} disabled={locked || !visible || !defaults.actions[screen.path]?.[action.key]} onChange={(v) => setAction(screen.path, action.key, v)} /></td>)}</tr>;
                                             })}</tbody></table></div>}
                                         </div>
                                     ))}
                                 </div>
                             </section>
 
-                            <div className="sticky bottom-3 z-20 flex items-center justify-end gap-2 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-xl backdrop-blur dark:border-white/[.08] dark:bg-[#111927]/95">
+                            <div className="evm-admin-footer">
                                 <div className="mr-auto hidden text-[10px] font-semibold text-slate-400 sm:block">Değişiklikler Kaydet butonuna basınca uygulanır.</div>
                                 {!form.isNew && !isAdminUsername(form.username) && <button onClick={() => setConfirmDelete(true)} className="inline-flex h-10 items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-black text-rose-600 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"><Trash2 size={14} /> Kullanıcıyı Sil</button>}
                                 <button onClick={handleSave} disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-500 px-5 text-xs font-black text-white shadow-md shadow-sky-500/15 disabled:opacity-60"><Save size={15} /> {saving ? "Kaydediliyor..." : form.isNew ? "Kullanıcı Oluştur" : "Değişiklikleri Kaydet"}</button>
@@ -341,9 +340,9 @@ export default function AdminPanel() {
                     </div>
                 </div>
 
-                {confirmDelete && <div className="fixed inset-0 z-[12000] grid place-items-center bg-slate-950/60 p-4 backdrop-blur-sm"><div className="w-full max-w-md rounded-3xl border border-rose-200 bg-white p-6 shadow-2xl dark:border-rose-500/20 dark:bg-[#111927]"><div className="grid h-12 w-12 place-items-center rounded-2xl bg-rose-50 text-rose-500 dark:bg-rose-500/10"><Trash2 size={21} /></div><h3 className="mt-4 text-lg font-black text-slate-900 dark:text-white">{form.displayName} silinsin mi?</h3><p className="mt-2 text-sm font-medium leading-6 text-slate-500 dark:text-slate-400">Kullanıcı hesabı ve kayıtlı uygulama yetkileri silinecek. Bu işlem geri alınamaz.</p><div className="mt-5 flex gap-2"><button onClick={() => setConfirmDelete(false)} className="h-10 flex-1 rounded-xl border border-slate-200 text-xs font-black text-slate-500 dark:border-white/10 dark:text-slate-300">Vazgeç</button><button onClick={handleDelete} disabled={saving} className="h-10 flex-1 rounded-xl bg-rose-600 text-xs font-black text-white disabled:opacity-60">Sil</button></div></div></div>}
+                {confirmDelete && !saving && <EvoraConfirm title={`${form.displayName} silinsin mi?`} message="Kullanıcı hesabı ve kayıtlı uygulama yetkileri silinecek. Bu işlem geri alınamaz." confirmLabel="Kullanıcıyı sil" danger onCancel={()=>setConfirmDelete(false)} onConfirm={handleDelete}/>}
+                {(loading||saving)&&<EvoraLoading message={saving?"Kullanıcı bilgileri işleniyor…":"Kullanıcılar yükleniyor…"}/>}
             </div>
-        </Layout>
     );
 }
 

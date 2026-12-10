@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabaseClient";
-import { createAllActionPermissions, createAllScreenPermissions, createDefaultAccessForUser, isAdminUsername, normalizeUsername } from "./permissionCatalog";
+import { createAllActionPermissions, createAllScreenPermissions, createRoleAccess, isAdminUsername, normalizeUsername } from "./permissionCatalog";
 import {
     canAccessScreenFromAccess,
     canUseActionFromAccess,
@@ -22,7 +22,7 @@ export function PermissionProvider({ children }) {
                 action_permissions: createAllActionPermissions(true),
             };
         }
-        const fallback = createDefaultAccessForUser(username);
+        const fallback = createRoleAccess("user");
         return {
             username,
             active: true,
@@ -37,7 +37,9 @@ export function PermissionProvider({ children }) {
     const refresh = useCallback(async () => {
         setLoading(true);
         try {
-            setAccess(await fetchUserAccess(username));
+            const next=await fetchUserAccess(username);
+            setAccess(next);
+            localStorage.setItem("role",next.role);
         } finally {
             setLoading(false);
         }
@@ -78,8 +80,8 @@ export function PermissionProvider({ children }) {
         access,
         loading,
         refresh,
-        canAccessScreen: (path) => canAccessScreenFromAccess(access, path),
-        canUseAction: (path, action) => canUseActionFromAccess(access, path, action),
+        canAccessScreen: (path) => !loading && canAccessScreenFromAccess(access, path),
+        canUseAction: (path, action) => !loading && canUseActionFromAccess(access, path, action),
     }), [username, access, loading, refresh]);
 
     return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>;

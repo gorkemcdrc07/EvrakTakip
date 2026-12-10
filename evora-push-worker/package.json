@@ -1,0 +1,1 @@
+{"name":"evora-push-pilot","version":"5.2.0","private":true,"type":"module","dependencies":{"web-push":"3.6.7"},"scripts":{"start":"node --env-file=.env push-worker.mjs","test-push":"node --env-file=.env push-worker.mjs --test"}}

@@ -6,7 +6,8 @@ function Layout({ children }) {
     useDarkMode();
 
     return (
-        <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#0c111b] transition-colors duration-300">\n            <DemoModeBanner />
+        <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#0c111b] transition-colors duration-300">
+            <DemoModeBanner />
             <div>
                 {children}
             </div>

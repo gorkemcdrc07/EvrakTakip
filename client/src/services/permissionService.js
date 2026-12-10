@@ -1,11 +1,12 @@
 import { supabase, isDemoMode } from "../supabaseClient";
 import {
     ACTION_DEFINITIONS,
+    resolveRole, effectiveRoleAccess,
     ADMIN_ONLY_PATHS,
+    REMOVED_SCREEN_PATHS,
     ALL_SCREENS,
     createAllActionPermissions,
     createAllScreenPermissions,
-    createDefaultAccessForUser,
     isAdminUsername,
     normalizeUsername,
 } from "../permissions/permissionCatalog";
@@ -35,71 +36,42 @@ export const fetchUserAccess = async (username) => {
         };
     }
 
-    const fallback = createDefaultAccessForUser(userKey);
-
     try {
-        const { data, error } = await supabase
-            .from("app_user_access")
-            .select("*")
-            .eq("username", userKey)
-            .maybeSingle();
-
-        if (error) throw error;
-        if (!data) {
-            return {
-                username: userKey,
-                active: true,
-                role: "user",
-                configured: false,
-                screen_permissions: fallback.screens,
-                action_permissions: fallback.actions,
-            };
-        }
-
-        return {
-            username: userKey,
-            active: data.active !== false,
-            role: data.role || "user",
-            configured: true,
-            screen_permissions: {
-                ...createAllScreenPermissions(false),
-                ...(data.screen_permissions || {}),
-            },
-            action_permissions: {
-                ...createAllActionPermissions(false),
-                ...(data.action_permissions || {}),
-            },
-        };
-    } catch (error) {
-        console.warn("Yetki tablosu okunamadı, eski yetkiler kullanılıyor:", error?.message || error);
-        return {
-            username: userKey,
-            active: true,
-            role: "user",
-            configured: false,
-            screen_permissions: fallback.screens,
-            action_permissions: fallback.actions,
-        };
+        const {data,error}=await supabase.from("app_user_access").select("*").eq("username",userKey).maybeSingle();
+        if(error)throw error;
+        const e=effectiveRoleAccess(userKey,data);
+        return {username:userKey,active:data?.active!==false,role:e.role,configured:!!data,screen_permissions:e.screens,action_permissions:e.actions};
+    }catch(error){
+        // Fail closed for operations if access data cannot be verified.
+        console.warn("Yetki profili okunamadı:",error?.message||error);
+        const e={screens:createAllScreenPermissions(false),actions:createAllActionPermissions(false)};
+        return {username:userKey,active:true,role:"user",configured:false,unavailable:true,screen_permissions:e.screens,action_permissions:e.actions};
     }
 };
 
 export const canAccessScreenFromAccess = (access, path) => {
-    if (!access) return false;
+    if (!access || access.active===false || REMOVED_SCREEN_PATHS.has(path)) return false;
     if (isAdminUsername(access.username)) return true;
-    if (path === "/tahakkuk-takip") return access.screen_permissions?.["/tahakkuk"] === true;
+    
     if (ADMIN_ONLY_PATHS.has(path)) return false;
     return access.screen_permissions?.[path] === true;
 };
 
+export const firstAllowedScreen = (access) => {
+    const preferred=access?.role==="tahakkuk_takip"?"/tahakkuk":"/anasayfa";
+    if(canAccessScreenFromAccess(access,preferred))return preferred;
+    return ALL_SCREENS.find(s=>canAccessScreenFromAccess(access,s.path))?.path || null;
+};
+
 export const canUseActionFromAccess = (access, path, action) => {
-    if (!access) return false;
+    if (!access || access.active===false || REMOVED_SCREEN_PATHS.has(path)) return false;
     if (isAdminUsername(access.username)) return true;
     if (!canAccessScreenFromAccess(access, path)) return false;
     if (!ACTION_DEFINITIONS.some((item) => item.key === action)) return true;
 
     const pathActions = access.action_permissions?.[path];
-    if (!pathActions) return true;
-    return pathActions[action] !== false;
+    if (!pathActions) return false;
+    return pathActions[action] === true;
 };
 
 export const fetchAdminUsers = async () => {
@@ -117,7 +89,7 @@ export const fetchAdminUsers = async () => {
         .map((row) => {
             const username = normalizeUsername(row.kullaniciAdi);
             const configured = accessMap.get(username);
-            const fallback = createDefaultAccessForUser(username);
+            const fallback = effectiveRoleAccess(username,configured);
             const admin = isAdminUsername(username);
 
             return {
@@ -126,15 +98,15 @@ export const fetchAdminUsers = async () => {
                 username,
                 displayName: row.kullanici || row.kullaniciAdi,
                 password: row.sifre || "",
-                role: admin ? "admin" : configured?.role || "user",
+                role: fallback.role,
                 active: admin ? true : configured?.active !== false,
                 configured: !!configured || admin,
                 screens: admin
                     ? createAllScreenPermissions(true)
-                    : configured?.screen_permissions || fallback.screens,
+                    : fallback.screens,
                 actions: admin
                     ? createAllActionPermissions(true)
-                    : configured?.action_permissions || fallback.actions,
+                    : fallback.actions,
             };
         })
         .sort((a, b) => a.displayName.localeCompare(b.displayName, "tr-TR", { sensitivity: "base" }));
@@ -161,10 +133,11 @@ export const saveAdminUser = async ({ isNew, originalUsername, username, display
     if (!String(password || "").trim()) throw new Error("Şifre boş olamaz.");
 
     const admin = isAdminUsername(cleanUsername);
-    const { normalizedScreens, normalizedActions } = ensurePermissionShape(
-        admin ? createAllScreenPermissions(true) : screens,
-        admin ? createAllActionPermissions(true) : actions
-    );
+    if(isNew && admin)throw new Error("Admin hesabı zaten ayrılmıştır.");
+    if(!isNew && normalizeUsername(originalUsername)!==cleanUsername)throw new Error("Ödül geçmişini korumak için kullanıcı adı değiştirilemez.");
+    const effectiveRole=resolveRole(cleanUsername,role);
+    const e=effectiveRoleAccess(cleanUsername,{role:effectiveRole,screen_permissions:{...screens,__evora_role_policy:2},action_permissions:actions});
+    const {normalizedScreens,normalizedActions}=ensurePermissionShape(e.screens,e.actions);
 
     const { data: duplicateRows, error: duplicateError } = await supabase
         .from("login")
@@ -198,9 +171,9 @@ export const saveAdminUser = async ({ isNew, originalUsername, username, display
 
     const { error: accessError } = await supabase.from("app_user_access").upsert({
         username: cleanUsername,
-        role: admin ? "admin" : role || "user",
+        role: effectiveRole,
         active: admin ? true : active !== false,
-        screen_permissions: normalizedScreens,
+        screen_permissions: {...normalizedScreens,__evora_role_policy:2},
         action_permissions: normalizedActions,
         updated_at: new Date().toISOString(),
     }, { onConflict: "username" });

@@ -1,7 +1,9 @@
-import { useEffect } from "react";
+import React, { useEffect, Suspense } from "react";
 import TopTabs from "./TopTabs";
 import useTabStore from "./stores/tabStore";
 import { screenRegistry } from "./screenRegistry";
+import EvoraScreenBoundary from "./EvoraScreenBoundary";
+import {EvoraLoading} from "./EvoraFeedback";
 
 export default function TabbedLayout() {
     const tabs = useTabStore((s) => s.tabs);
@@ -27,7 +29,7 @@ export default function TabbedLayout() {
         <div className="flex min-h-screen flex-col">
             <TopTabs />
             <div className="relative flex-1 overflow-hidden">
-                {Screen ? <Screen tabId={activeTab.id} /> : null}
+                {Screen ? <EvoraScreenBoundary key={activeTab.id}><Suspense fallback={<EvoraLoading blocking={false}/>}><Screen tabId={activeTab.id} /></Suspense></EvoraScreenBoundary> : null}
             </div>
         </div>
     );

@@ -1,0 +1,10 @@
+/* ETS V2.4: approved animation, cropped for each display size. */
+.ets-approved-login,.ets-approved-nav { display:block; flex:none; line-height:0; }
+.ets-approved-login { width:min(310px,100%); border-radius:14px; overflow:hidden; background:#06192c; }
+.ets-approved-login img,.ets-login-brand .ets-approved-login img,.ets-login-mobile-brand .ets-login-brand .ets-approved-login img { content:normal !important; display:block; width:100%; height:auto; aspect-ratio:293/236; object-fit:contain; padding:0; border:0; border-radius:0; background:transparent; animation:none !important; }
+.ets-login-brand:has(.ets-approved-login) { display:block; }
+.ets-login-mobile-brand .ets-approved-login { width:142px; border-radius:8px; }
+.ets-approved-nav { width:112px; height:50px; overflow:hidden; background:#06192c; border-radius:8px; }
+.ets-approved-nav img,.ets-v1-brand .ets-approved-nav img,.ets-v1-brand:hover .ets-approved-nav img { content:normal !important; display:block; width:100%; height:100%; object-fit:contain; padding:0; border:0; animation:none !important; }
+.ets-v1-brand:has(.ets-approved-nav) { gap:0; }
+@media(max-width:760px){.ets-approved-nav{width:96px;height:43px}.ets-approved-login{max-width:240px}}

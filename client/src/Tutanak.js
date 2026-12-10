@@ -6,6 +6,9 @@ import html2canvas from "html2canvas";
 import htmlDocx from "html-docx-js/dist/html-docx";
 import { useNavigate } from "react-router-dom";
 import "./Tutanak.css";
+import './evora-documents.css';
+import { EvoraLoading, evoraToast } from './EvoraFeedback';
+import { FileText, Upload, Download, Printer, ArrowLeft, CheckCircle2 } from 'lucide-react';
 
 const COLORS = {
     yellow: "#ffff00",
@@ -20,6 +23,19 @@ export default function Tutanak() {
     const contentRef = useRef(null);
     const fileInputRef = useRef(null);
 
+    const [busy, setBusy] = useState("");
+    const run = async (label, task, success) => {
+        if (busy) return;
+        setBusy(label);
+        try {
+            await new Promise(resolve => setTimeout(resolve, 50));
+            await task();
+            if (success) evoraToast('success', success);
+        } catch (error) {
+            console.error(error);
+            evoraToast('error', 'İşlem tamamlanamadı. Dosyayı ve bilgileri kontrol edin.');
+        } finally { setBusy(""); }
+    };
     const [dragActive, setDragActive] = useState(false);
     const [fileName, setFileName] = useState("");
 
@@ -32,7 +48,7 @@ export default function Tutanak() {
         seferNo: "",
     });
 
-    const safe = (value) => value || "---";
+    const safe = (value) => String(value || "---").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
     const getValue = (row, keys) => {
         for (const key of keys) {
@@ -80,31 +96,34 @@ export default function Tutanak() {
         const fileLower = file.name.toLowerCase();
         const valid = [".xlsx", ".xls", ".csv"].some((ext) => fileLower.endsWith(ext));
         if (!valid) {
-            alert("Lütfen .xlsx, .xls veya .csv dosyası yükleyin.");
+            evoraToast("warning", "Lütfen .xlsx, .xls veya .csv dosyası yükleyin.");
             return;
         }
-        setFileName(file.name);
         const buffer = await file.arrayBuffer();
         const workbook = XLSX.read(buffer, { type: "array", cellDates: true });
         const sheet = workbook.Sheets[workbook.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });
         if (!rows.length) {
-            alert("Excel içinde veri bulunamadı.");
+            evoraToast("warning", "Excel içinde veri bulunamadı.");
             return;
         }
         fillFormFromRow(rows[0]);
+        setFileName(file.name);
+        evoraToast("success", "Excel dosyasının ilk satırı forma aktarıldı.");
     };
 
     const handleDrop = async (e) => {
         e.preventDefault();
         e.stopPropagation();
         setDragActive(false);
-        await readExcelFile(e.dataTransfer.files?.[0]);
+        const file = e.dataTransfer.files?.[0];
+        if (file) await run("Excel okunuyor…", () => readExcelFile(file));
     };
 
     const handleFileSelect = async (e) => {
-        await readExcelFile(e.target.files?.[0]);
+        const file = e.target.files?.[0];
         e.target.value = "";
+        if (file) await run("Excel okunuyor…", () => readExcelFile(file));
     };
 
     const updateField = (field, value) => {
@@ -195,12 +214,14 @@ export default function Tutanak() {
 
     const printPage = () => {
         const printWindow = window.open("", "_blank");
+        if (!printWindow) { evoraToast("warning", "Yazdırma penceresi engellendi. Popuplara izin verin."); return; }
         printWindow.document.write(`
             <html>
-                <head><title>Tutanak</title><link rel="stylesheet" href="/src/pages/Tutanak.css" /></head>
+                <head><title>Tutanak</title><style>@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0}.tutanak-page{   width:min(794px,100%);min-height:1123px;margin:0 auto;padding:62px 68px;background:#fff;color:#111827;   font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.48;   box-shadow:0 18px 55px rgba(15,23,42,.16),0 0 0 1px rgba(148,163,184,.25);   border-radius:3px } .tutanak-title{text-align:center;font-size:19px;font-weight:800;letter-spacing:.08em;margin-bottom:34px} .tutanak-row{display:grid;grid-template-columns:210px 14px minmax(0,1fr);gap:5px;align-items:start;margin:8px 0} .tutanak-label{font-weight:700}.tutanak-colon{text-align:center;font-weight:700} .tutanak-text{margin-top:30px;text-align:justify}.tutanak-text p{margin:0 0 18px} .tutanak-signatures{display:grid;grid-template-columns:1fr 1fr;gap:70px;margin-top:52px} .tutanak-signature{min-height:170px;text-align:center}.tutanak-muted{margin-top:24px;color:#64748b;line-height:1.8}    .tutanak-page{width:210mm;min-height:297mm;box-shadow:none;border-radius:0}</style></head>
                 <body>${contentRef.current.innerHTML}</body>
             </html>`);
         printWindow.document.close();
+        printWindow.focus();
         printWindow.print();
     };
 
@@ -217,273 +238,23 @@ export default function Tutanak() {
     const documentReady = completedFields === fieldDefs.length;
 
     return (
-        <div className="t-screen">
-            {/* Subtle background texture */}
-            <div className="t-bg" />
-
-            <div className="t-wrap">
-
-                {/* ── Top navigation bar ── */}
-                <header className="t-topbar">
-                    <div className="t-brand">
-                        <div className="t-brand-icon">
-                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                                <polyline points="14 2 14 8 20 8" />
-                                <line x1="16" y1="13" x2="8" y2="13" />
-                                <line x1="16" y1="17" x2="8" y2="17" />
-                                <polyline points="10 9 9 9 8 9" />
-                            </svg>
-                        </div>
-                        <div>
-                            <span className="t-brand-name">Odak Lojistik</span>
-                            <span className="t-brand-sub">Belge Yönetim Paneli</span>
-                        </div>
-                    </div>
-
-                    <nav className="t-nav">
-                        <span className="t-nav-item t-nav-active">Tutanak</span>
-                        <span className="t-nav-divider" />
-                        <button type="button" className="t-back-btn" onClick={() => navigate("/anasayfa")}>
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                <line x1="19" y1="12" x2="5" y2="12" />
-                                <polyline points="12 19 5 12 12 5" />
-                            </svg>
-                            Anasayfa
-                        </button>
-                    </nav>
-                </header>
-
-                {/* ── Page title ── */}
-                <div className="t-page-title">
-                    <div className="t-page-title-text">
-                        <h1>Tutanak Oluştur</h1>
-                        <p>Excel dosyasını yükleyin; veriler otomatik okusun, Word veya PDF çıktısı alın.</p>
-                    </div>
-                    <div className={`t-status-pill ${documentReady ? "t-status-pill--ready" : ""}`}>
-                        <span className="t-status-dot" />
-                        {documentReady ? "Belge Hazır" : `${completionPercent}% Tamamlandı`}
-                    </div>
-                </div>
-
-                <section className="t-workflow">
-                    <div className={`t-workflow-step ${fileName ? "is-done" : "is-active"}`}>
-                        <span className="t-workflow-index">{fileName ? "✓" : "1"}</span>
-                        <div>
-                            <strong>Veriyi Hazırla</strong>
-                            <span>{fileName ? "Excel dosyası okundu" : "Excel yükleyin veya alanları elle girin"}</span>
-                        </div>
-                    </div>
-                    <div className={`t-workflow-line ${completionPercent > 0 ? "is-active" : ""}`} />
-                    <div className={`t-workflow-step ${completionPercent > 0 ? (documentReady ? "is-done" : "is-active") : ""}`}>
-                        <span className="t-workflow-index">{documentReady ? "✓" : "2"}</span>
-                        <div>
-                            <strong>Belgeyi Kontrol Et</strong>
-                            <span>{completedFields}/{fieldDefs.length} alan tamamlandı</span>
-                        </div>
-                    </div>
-                    <div className={`t-workflow-line ${documentReady ? "is-active" : ""}`} />
-                    <div className={`t-workflow-step ${documentReady ? "is-active" : ""}`}>
-                        <span className="t-workflow-index">3</span>
-                        <div>
-                            <strong>Çıktıyı Al</strong>
-                            <span>Word, PDF, Excel veya yazdır</span>
-                        </div>
-                    </div>
-                    <div className="t-completion">
-                        <div className="t-completion-top">
-                            <span>Belge Doluluğu</span>
-                            <strong>{completionPercent}%</strong>
-                        </div>
-                        <div className="t-completion-track">
-                            <span style={{ width: `${completionPercent}%` }} />
-                        </div>
-                    </div>
-                </section>
-
-                <div className="t-layout">
-
-                    {/* ══ LEFT PANEL ══ */}
-                    <aside className="t-aside">
-
-                        {/* Upload area */}
-                        <section className="t-card t-upload-card">
-                            <div className="t-card-head">
-                                <span className="t-card-label">Veri Kaynağı</span>
-                                <h2>Excel Yükle</h2>
-                            </div>
-
-                            <div
-                                className={`t-dropzone ${dragActive ? "t-dropzone--active" : ""} ${fileName ? "t-dropzone--filled" : ""}`}
-                                onDragEnter={(e) => { e.preventDefault(); setDragActive(true); }}
-                                onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
-                                onDragLeave={(e) => { e.preventDefault(); setDragActive(false); }}
-                                onDrop={handleDrop}
-                                onClick={() => fileInputRef.current?.click()}
-                            >
-                                <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" onChange={handleFileSelect} hidden />
-
-                                {fileName ? (
-                                    <div className="t-drop-filled">
-                                        <div className="t-drop-file-icon">
-                                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                                <polyline points="20 6 9 17 4 12" />
-                                            </svg>
-                                        </div>
-                                        <span className="t-drop-file-label">Dosya Yüklendi</span>
-                                        <strong className="t-drop-file-name">{fileName}</strong>
-                                        <span className="t-drop-change">Değiştirmek için tıklayın</span>
-                                    </div>
-                                ) : (
-                                    <div className="t-drop-empty">
-                                        <div className="t-drop-icon">
-                                            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                                <polyline points="17 8 12 3 7 8" />
-                                                <line x1="12" y1="3" x2="12" y2="15" />
-                                            </svg>
-                                        </div>
-                                        <p className="t-drop-hint">Dosyayı buraya sürükleyin veya</p>
-                                        <button type="button" className="t-drop-btn">Dosya Seçin</button>
-                                        <p className="t-drop-formats">.xlsx · .xls · .csv</p>
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="t-auto-fields">
-                                <span className="t-auto-label">Otomatik okunan alanlar</span>
-                                <div className="t-auto-tags">
-                                    {["Taşıyıcı", "Müşteri", "Plaka / Dorse", "Sefer Tarihi", "Sefer No"].map(f => (
-                                        <span key={f} className="t-auto-tag">{f}</span>
-                                    ))}
-                                </div>
-                            </div>
-                        </section>
-
-                        {/* Export actions */}
-                        <section className="t-card t-export-card">
-                            <div className="t-card-head">
-                                <span className="t-card-label">Çıktı Formatları</span>
-                                <h2>Dışa Aktar</h2>
-                            </div>
-
-                            <div className="t-export-grid">
-                                <button type="button" className="t-export-btn t-export-word" onClick={exportWord}>
-                                    <div className="t-export-icon">
-                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                                            <polyline points="14 2 14 8 20 8" />
-                                        </svg>
-                                    </div>
-                                    <div>
-                                        <strong>Word</strong>
-                                        <span>.docx belgesi</span>
-                                    </div>
-                                </button>
-
-                                <button type="button" className="t-export-btn t-export-pdf" onClick={exportPDF}>
-                                    <div className="t-export-icon">
-                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                                            <polyline points="14 2 14 8 20 8" />
-                                            <line x1="9" y1="15" x2="15" y2="15" />
-                                        </svg>
-                                    </div>
-                                    <div>
-                                        <strong>PDF</strong>
-                                        <span>Baskı kalitesi</span>
-                                    </div>
-                                </button>
-
-                                <button type="button" className="t-export-btn t-export-excel" onClick={exportExcel}>
-                                    <div className="t-export-icon">
-                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                                            <line x1="3" y1="9" x2="21" y2="9" />
-                                            <line x1="3" y1="15" x2="21" y2="15" />
-                                            <line x1="9" y1="3" x2="9" y2="21" />
-                                        </svg>
-                                    </div>
-                                    <div>
-                                        <strong>Excel</strong>
-                                        <span>Veri çıktısı</span>
-                                    </div>
-                                </button>
-
-                                <button type="button" className="t-export-btn t-export-print" onClick={printPage}>
-                                    <div className="t-export-icon">
-                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                            <polyline points="6 9 6 2 18 2 18 9" />
-                                            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-                                            <rect x="6" y="14" width="12" height="8" />
-                                        </svg>
-                                    </div>
-                                    <div>
-                                        <strong>Yazdır</strong>
-                                        <span>Doğrudan yazıcı</span>
-                                    </div>
-                                </button>
-                            </div>
-                        </section>
-                    </aside>
-
-                    {/* ══ RIGHT PANEL ══ */}
-                    <main className="t-main">
-
-                        {/* Form fields */}
-                        <section className="t-card t-form-card">
-                            <div className="t-card-head t-card-head--row">
-                                <div>
-                                    <span className="t-card-label">Belge Verileri</span>
-                                    <h2>Alanları Düzenle</h2>
-                                </div>
-                                <p className="t-form-hint">Excel'den gelen değerleri gerekirse burada değiştirebilirsiniz.</p>
-                            </div>
-
-                            <div className="t-form-grid">
-                                {fieldDefs.map(({ key, label, accent }) => (
-                                    <label key={key} className="t-field">
-                                        <span className="t-field-label">
-                                            <i className="t-field-dot" style={{ background: accent }} />
-                                            {label}
-                                        </span>
-                                        <input
-                                            className="t-field-input"
-                                            value={form[key]}
-                                            onChange={(e) => updateField(key, e.target.value)}
-                                            placeholder={`${label} giriniz…`}
-                                        />
-                                    </label>
-                                ))}
-                                <label className="t-field t-field--full">
-                                    <span className="t-field-label">
-                                        <i className="t-field-dot" style={{ background: "#334155" }} />
-                                        İşveren
-                                    </span>
-                                    <input
-                                        className="t-field-input"
-                                        value={form.isveren}
-                                        onChange={(e) => updateField("isveren", e.target.value)}
-                                    />
-                                </label>
-                            </div>
-                        </section>
-
-                        {/* Preview */}
-                        <section className="t-card t-preview-card">
-                            <div className="t-preview-header">
-                                <div className="t-preview-header-left">
-                                    <span className="t-card-label">Canlı Önizleme</span>
-                                    <h2>Belge Görünümü</h2>
-                                </div>
-                                <div className="t-preview-tools">
-                                    <span className="t-preview-live"><i /> Canlı</span>
-                                    <div className="t-preview-badge">A4</div>
-                                </div>
-                            </div>
-
-                            <div className="t-preview-scroll">
-                                <div ref={contentRef}>
+      <div className="ev45-single">
+        <header className="ev45-head"><div className="ev45-title"><div className="ev45-icon"><FileText size={23}/></div><div><span className="evora-eyebrow">EVORA / BELGE YÖNETİMİ</span><h1>Tutanak Oluştur</h1><p>Belge bilgilerini girin, canlı önizlemeyi kontrol edin ve çıktıyı alın.</p></div></div><button type="button" className="evora-btn" onClick={()=>navigate('/anasayfa')} disabled={!!busy}><ArrowLeft size={16}/> Ana sayfa</button></header>
+        <div className="ev45-single-grid">
+          <section className="ev45-form-panel">
+            <div className="ev45-panel-head"><h2>Belge bilgileri</h2><span className={documentReady?'ev45-ready':'ev45-muted'}>{completedFields}/{fieldDefs.length} alan</span></div>
+            <div className="ev45-form-body">
+              <div className={`ev45-drop ${dragActive?'active':''}`} onDragOver={e=>{e.preventDefault();setDragActive(true)}} onDragLeave={()=>setDragActive(false)} onDrop={handleDrop}>
+                <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" onChange={handleFileSelect} hidden disabled={!!busy}/>
+                <Upload size={22}/><div><strong>{fileName||'Excel dosyasını sürükleyin'}</strong><small>{fileName?'İlk satır aktarıldı · değiştirilebilir':'.xlsx, .xls, .csv · ilk satır okunur'}</small></div><button type="button" className="evora-btn" disabled={!!busy} onClick={()=>fileInputRef.current?.click()}>Dosya seç</button>
+              </div>
+              <div className="ev45-progress"><span style={{width:`${completionPercent}%`}}/></div>
+              {fieldDefs.map(({key,label})=><label className="evora-label" key={key}>{label}<input className="evora-field" value={form[key]} onChange={e=>updateField(key,e.target.value)} placeholder={`${label} girin`} disabled={!!busy}/></label>)}
+              <label className="evora-label">İşveren<input className="evora-field" value={form.isveren} onChange={e=>updateField('isveren',e.target.value)} disabled={!!busy}/></label>
+            </div>
+            <footer className="ev45-form-foot"><span className={documentReady?'ev45-ready':'ev45-muted'}>{documentReady?<><CheckCircle2 size={15}/> Belge hazır</>:'Eksik alanlar belgede --- olarak görünür.'}</span><div className="ev45-exports"><button type="button" className="evora-btn evora-btn--primary" disabled={!!busy} onClick={()=>run('Word hazırlanıyor…',exportWord,'Word çıktısı oluşturuldu.')}><Download size={16}/> Word</button><button type="button" className="evora-btn" disabled={!!busy} onClick={()=>run('PDF hazırlanıyor…',exportPDF,'PDF çıktısı oluşturuldu.')}><Download size={16}/> PDF</button><button type="button" className="evora-btn" disabled={!!busy} onClick={()=>run('Excel hazırlanıyor…',exportExcel,'Excel çıktısı oluşturuldu.')}><Download size={16}/> Excel</button><button type="button" className="evora-btn" disabled={!!busy} onClick={printPage}><Printer size={16}/> Yazdır</button></div></footer>
+          </section>
+          <section className="ev45-preview-panel"><div className="ev45-panel-head"><h2>Canlı belge önizlemesi</h2><span className="ev45-ready">● Canlı · A4</span></div><div className="ev45-preview-scroll"><div ref={contentRef}>
                                     <div className="tutanak-page">
                                         <div className="tutanak-title">TUTANAK</div>
 
@@ -552,20 +323,9 @@ export default function Tutanak() {
                                             </div>
                                         </div>
                                     </div>
-                                </div>
-                            </div>
-                        </section>
-
-                    </main>
-                </div>
-
-                {/* Footer */}
-                <footer className="t-footer">
-                    <span>© {new Date().getFullYear()} Odak Tedarik Zinciri ve Lojistik A.Ş.</span>
-                    <span className="t-footer-sep">·</span>
-                    <span>Tüm hakları saklıdır</span>
-                </footer>
-            </div>
+                                </div></div></section>
         </div>
+        {busy&&<EvoraLoading message={busy} detail="Belge işlemi tamamlanıyor."/>}
+      </div>
     );
 }

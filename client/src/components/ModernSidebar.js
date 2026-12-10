@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import useTabStore from "../stores/tabStore";
 import { screenRegistry } from "../screenRegistry";
 import { usePermissions } from "../permissions/PermissionContext";
-import { LayoutDashboard, FilePlus2, Files, MapPinned, FolderKanban, ChartNoAxesCombined, Truck, ClipboardCheck, FileSpreadsheet, ImageDown, FileArchive, ReceiptText, Search, ChevronDown, X, Sparkles, ShieldCheck, UserCog, ListTodo, CalendarClock, History, FileClock, CalendarCheck2 } from "lucide-react";
+import { LayoutDashboard, FilePlus2, Files, MapPinned, FolderKanban, ChartNoAxesCombined, Truck, ClipboardCheck, FileSpreadsheet, ImageDown, FileArchive, ReceiptText, Search, ChevronDown, X, Sparkles, ShieldCheck, UserCog, History, CalendarCheck2 } from "lucide-react";
 
 const groups = [
     { label: "Genel", items: [["/anasayfa", "Genel Bakış", LayoutDashboard]] },
@@ -12,7 +12,7 @@ const groups = [
     { label: "Kargo", items: [["/kargo-bilgisi-ekle", "Kargo Bilgisi Ekle", Truck], ["/tum-kargo-bilgileri", "Tüm Kargolar", ClipboardCheck], ["/hedef-kargo", "Hedef Kargo", Sparkles]] },
     { label: "Raporlar", items: [["/evrak-raporlari", "Evrak Raporları", ChartNoAxesCombined], ["/raporlar", "Reel Raporları", ChartNoAxesCombined], ["/toplu-tutanak", "Toplu Tutanak", FileArchive], ["/tutanak", "Tutanak", ReceiptText]] },
     { label: "Araçlar", items: [["/ExcelDonusum", "Excel & Word", FileSpreadsheet], ["/jpg-to-pdf", "JPG → PDF", ImageDown], ["/pdf-sikistirma", "PDF Sıkıştırma", FileArchive], ["/musteri-evraki", "Müşteri Evrakları", Files]] },
-    { label: "Yönetim", items: [["/gorev-merkezi", "İş / Görev Merkezi", ListTodo], ["/operasyon-takvimi", "Operasyon Takvimi", CalendarClock], ["/ticket-yonetimi", "Ticket Yönetimi", ShieldCheck], ["/yonetim-paneli", "Yönetim Paneli", UserCog], ["/audit-log", "Aktivite / Audit Log", History], ["/rapor-merkezi", "Otomatik Rapor Merkezi", FileClock]] },
+    { label: "Yönetim", items: [["/ticket-yonetimi", "Ticket Yönetimi", ShieldCheck], ["/yonetim-paneli", "Yönetim Paneli", UserCog], ["/audit-log", "Aktivite / Audit Log", History], ] },
 ];
 
 export default function ModernSidebar({ mobileOpen, onMobileClose }) {

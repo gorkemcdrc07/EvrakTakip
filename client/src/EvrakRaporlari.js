@@ -1,23 +1,21 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "./supabaseClient";
 import {
   ResponsiveContainer,
   AreaChart, Area,
-  BarChart, Bar,
   PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid,
   Tooltip as ReTooltip,
 } from "recharts";
-import {
-  FiHome, FiRefreshCw, FiFilter, FiX, FiCalendar, FiTrendingUp,
-  FiMapPin, FiLayers, FiFileText, FiCheckCircle, FiAlertTriangle,
-  FiChevronRight, FiActivity, FiSearch, FiSliders, FiZap
-} from "react-icons/fi";
+import {FiHome,FiRefreshCw,FiX,FiTrendingUp,FiFileText,FiCheckCircle,FiAlertTriangle,FiActivity,FiDownload} from 'react-icons/fi';
+import ExcelJS from 'exceljs';
+import {saveAs} from 'file-saver';
+import {EvoraLoading,evoraToast} from './EvoraFeedback';
+import {usePermissions} from './permissions/PermissionContext';
+import {ReportMetric,ReportChart,ReportBars} from './EvoraReportUI';
 
 const fmt = (n) => Number(n || 0).toLocaleString("tr-TR");
-const cx = (...v) => v.filter(Boolean).join(" ");
 const normalize = (str) => (str || "").trim().toLocaleUpperCase("tr").replace(/\s+/g, " ");
 const normalizeProject = (str) => (str || "").toLocaleUpperCase("tr").replace(/["“”'`]+/g, "").replace(/\s+/g, " ").trim();
 const CHART_COLORS = ["#0ea5e9", "#06b6d4", "#22c55e", "#f59e0b", "#64748b", "#3b82f6", "#14b8a6", "#84cc16"];
@@ -45,56 +43,6 @@ function shortDate(v) {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? v : new Intl.DateTimeFormat("tr-TR", { day:"2-digit", month:"short" }).format(d);
 }
-function fullDate(v) {
-  if (!v) return "";
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? v : new Intl.DateTimeFormat("tr-TR", { day:"2-digit", month:"2-digit", year:"numeric" }).format(d);
-}
-
-function Surface({ children, className = "" }) {
-  return <div className={cx("rounded-[22px] border border-slate-200/80 bg-white shadow-[0_10px_35px_rgba(15,23,42,.045)] dark:border-white/[0.08] dark:bg-[#111927]", className)}>{children}</div>;
-}
-
-function Kpi({ icon: Icon, label, value, hint, tone="sky", active=false, onClick }) {
-  const tones = {
-    sky: "bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300",
-    cyan: "bg-cyan-50 text-cyan-600 dark:bg-cyan-500/10 dark:text-cyan-300",
-    emerald: "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300",
-    amber: "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300",
-  };
-  const Wrapper = onClick ? motion.button : motion.div;
-  return (
-    <Wrapper layout whileHover={onClick ? { y:-3 } : undefined} onClick={onClick} className={cx("group relative overflow-hidden rounded-[20px] border bg-white p-4 text-left shadow-sm transition dark:bg-[#111927]", active ? "border-sky-300 ring-2 ring-sky-100 dark:ring-sky-500/10" : "border-slate-200/80 dark:border-white/[.08]", onClick && "cursor-pointer hover:border-sky-300")}> 
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="text-[10px] font-black uppercase tracking-[.16em] text-slate-400">{label}</div>
-          <motion.div key={String(value)} initial={{opacity:0,y:6}} animate={{opacity:1,y:0}} className="mt-1.5 text-2xl font-black tracking-tight text-slate-950 dark:text-white">{value}</motion.div>
-          {hint && <div className="mt-1 text-[11px] font-semibold text-slate-400">{hint}</div>}
-        </div>
-        <div className={cx("grid h-10 w-10 place-items-center rounded-xl transition group-hover:scale-110", tones[tone])}><Icon size={18}/></div>
-      </div>
-      {active && <motion.div layoutId="kpi-active" className="absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-sky-500 to-cyan-400"/>}
-    </Wrapper>
-  );
-}
-
-function ChartHead({ icon: Icon, title, subtitle, right }) {
-  return <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/[.06]">
-    <div className="flex items-center gap-3">
-      <div className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300"><Icon size={17}/></div>
-      <div><h3 className="text-sm font-black text-slate-900 dark:text-white">{title}</h3><p className="mt-0.5 text-[11px] font-medium text-slate-400">{subtitle}</p></div>
-    </div>
-    {right}
-  </div>;
-}
-
-function LoadingDashboard() {
-  return <div className="grid gap-4">
-    <div className="grid gap-3 md:grid-cols-4">{Array.from({length:4}).map((_,i)=><motion.div key={i} className="h-28 rounded-[20px] bg-slate-100 dark:bg-white/5" animate={{opacity:[.4,1,.4]}} transition={{repeat:Infinity,duration:1.2,delay:i*.08}}/>)}</div>
-    <div className="grid gap-4 xl:grid-cols-2">{Array.from({length:2}).map((_,i)=><motion.div key={i} className="h-80 rounded-[22px] bg-slate-100 dark:bg-white/5" animate={{opacity:[.4,1,.4]}} transition={{repeat:Infinity,duration:1.2,delay:i*.12}}/>)}</div>
-  </div>;
-}
-
 async function fetchAllEvraklar() {
   const pageSize = 1000;
   let from = 0;
@@ -128,11 +76,10 @@ export default function EvrakRaporlari() {
   const [endDate, setEndDate] = useState("");
   const [selectedLokasyonId, setSelectedLokasyonId] = useState("");
   const [selectedProjeKey, setSelectedProjeKey] = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(true);
   const [search, setSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("");
 
-  const load = async () => {
+  const load = async (notify=false) => {
     try {
       setLoading(true); setError("");
       const [evrakData, locRes, projectRes] = await Promise.all([
@@ -146,9 +93,9 @@ export default function EvrakRaporlari() {
       (locRes.data || []).forEach(l => lm[l.id] = l.lokasyon);
       const pk = {}, pn = {};
       (projectRes.data || []).forEach(p => { const key = canonicalProjectName(p.proje); pk[p.id] = key; if (!pn[key]) pn[key]=(p.proje||"").trim(); });
-      setEvraklar(evrakData); setLokasyonlar(lm); setProjeKeyById(pk); setProjeNameByKey(pn);
+      setEvraklar(evrakData); setLokasyonlar(lm); setProjeKeyById(pk); setProjeNameByKey(pn); if(notify)evoraToast("success",`${fmt(evrakData.length)} evrak yüklendi.`);
     } catch (e) {
-      console.error(e); setError("Rapor verileri yüklenirken bir sorun oluştu.");
+      console.error(e); setError("Rapor verileri yüklenirken bir sorun oluştu."); evoraToast("error","Rapor verileri yüklenemedi.");
     } finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
@@ -201,74 +148,47 @@ export default function EvrakRaporlari() {
 
   const tooltipStyle={background:"rgba(15,23,42,.96)",border:"1px solid rgba(255,255,255,.10)",borderRadius:14,color:"#fff",boxShadow:"0 12px 30px rgba(15,23,42,.25)"};
 
-  return <div className="min-h-screen bg-slate-50 text-slate-950 dark:bg-[#0b1220] dark:text-slate-50">
-    <div className="mx-auto w-full max-w-[1800px] px-4 py-5 lg:px-7 xl:px-8">
-      <Surface className="mb-4 overflow-hidden">
-        <div className="relative overflow-hidden px-5 py-5 lg:px-6">
-          <div className="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-sky-400/10 blur-3xl"/>
-          <div className="relative flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex min-w-0 items-center gap-4">
-              <motion.div whileHover={{rotate:-5,scale:1.05}} className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-sky-600 to-cyan-400 text-white shadow-lg shadow-sky-500/15"><FiActivity size={22}/></motion.div>
-              <div className="min-w-0"><div className="text-[10px] font-black uppercase tracking-[.22em] text-sky-600 dark:text-sky-300">Operasyon Analiz Merkezi</div><h1 className="mt-1 text-2xl font-black tracking-tight sm:text-[28px]">Evrak Raporları</h1><p className="mt-1 max-w-2xl text-sm font-medium text-slate-500 dark:text-slate-400">Sefer, proje, lokasyon ve evrak açıklamalarını tek ekranda karşılaştırın; grafikten filtreye doğrudan inin.</p></div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button onClick={()=>navigate("/anasayfa")} className="group inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-black text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:border-sky-300 hover:text-sky-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"><FiHome className="transition group-hover:-translate-x-0.5"/> Ana Sayfa</button>
-              <button onClick={()=>setFiltersOpen(v=>!v)} className={cx("group inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-black shadow-sm transition hover:-translate-y-0.5",filtersOpen?"border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-400/20 dark:bg-sky-500/10 dark:text-sky-300":"border-slate-200 bg-white text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300")}><FiSliders/> Filtreler</button>
-              <button onClick={load} className="group inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-500 px-4 py-2.5 text-xs font-black text-white shadow-lg shadow-sky-500/15 transition hover:-translate-y-0.5 hover:shadow-xl"><FiRefreshCw className={cx("transition group-hover:rotate-180",loading&&"animate-spin")}/> Veriyi Yenile</button>
-            </div>
-          </div>
-        </div>
-      </Surface>
-
-      <AnimatePresence initial={false}>
-        {filtersOpen && <motion.div initial={{opacity:0,y:-10,height:0}} animate={{opacity:1,y:0,height:"auto"}} exit={{opacity:0,y:-8,height:0}} className="mb-4 overflow-hidden">
-          <Surface className="p-4">
-            <div className="grid gap-3 xl:grid-cols-[1.2fr_.8fr_.8fr_.8fr_auto] xl:items-end">
-              <div><label className="mb-1.5 block text-[10px] font-black uppercase tracking-wider text-slate-400">Akıllı arama</label><div className="relative"><FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Sefer no, proje, lokasyon, açıklama..." className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm font-semibold outline-none transition focus:border-sky-300 focus:ring-4 focus:ring-sky-100 dark:border-white/10 dark:bg-white/[.04] dark:focus:ring-sky-500/10"/></div></div>
-              <div><label className="mb-1.5 block text-[10px] font-black uppercase tracking-wider text-slate-400">Başlangıç</label><input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-none focus:border-sky-300 focus:ring-4 focus:ring-sky-100 dark:border-white/10 dark:bg-white/[.04] dark:focus:ring-sky-500/10"/></div>
-              <div><label className="mb-1.5 block text-[10px] font-black uppercase tracking-wider text-slate-400">Bitiş</label><input type="date" value={endDate} onChange={e=>setEndDate(e.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-none focus:border-sky-300 focus:ring-4 focus:ring-sky-100 dark:border-white/10 dark:bg-white/[.04] dark:focus:ring-sky-500/10"/></div>
-              <div><label className="mb-1.5 block text-[10px] font-black uppercase tracking-wider text-slate-400">Proje</label><select value={selectedProjeKey} onChange={e=>setSelectedProjeKey(e.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold outline-none focus:border-sky-300 dark:border-white/10 dark:bg-[#111927]"><option value="">Tüm projeler</option>{projeOptions.map(o=><option key={o.id} value={o.id}>{o.ad}</option>)}</select></div>
-              <div className="flex gap-2"><button onClick={clearAll} disabled={!hasAnyFilter} className={cx("h-11 rounded-xl px-3 text-xs font-black transition",hasAnyFilter?"border border-rose-200 bg-rose-50 text-rose-600 hover:-translate-y-0.5 dark:border-rose-400/15 dark:bg-rose-500/10":"cursor-not-allowed bg-slate-100 text-slate-300 dark:bg-white/5 dark:text-slate-600")}><FiX className="inline mr-1"/>Temizle</button></div>
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-white/[.06]">
-              <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-slate-400">Hızlı dönem</span>
-              {[7,30,90].map(d=><button key={d} onClick={()=>setPreset(d)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-black text-slate-500 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-600 dark:border-white/10 dark:hover:bg-sky-500/10">Son {d} gün</button>)}
-              <div className="mx-1 hidden h-5 w-px bg-slate-200 sm:block dark:bg-white/10"/>
-              <select value={selectedLokasyonId} onChange={e=>setSelectedLokasyonId(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-black text-slate-600 dark:border-white/10 dark:bg-[#111927] dark:text-slate-300"><option value="">Tüm lokasyonlar</option>{lokasyonOptions.map(o=><option key={o.id} value={o.id}>{o.ad}</option>)}</select>
-              {hasAnyFilter && <motion.span initial={{scale:.8,opacity:0}} animate={{scale:1,opacity:1}} className="ml-auto rounded-full bg-sky-50 px-3 py-1.5 text-[11px] font-black text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">Filtrelenmiş görünüm · {fmt(scopedEvraklar.length)} evrak</motion.span>}
-            </div>
-          </Surface>
-        </motion.div>}
-      </AnimatePresence>
-
-      {error && <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">{error}</div>}
-      {loading ? <LoadingDashboard/> : <>
-        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Kpi icon={FiTrendingUp} label="Toplam Sefer" value={fmt(toplamSefer)} hint={`${fmt(scopedEvraklar.length)} evrak kaydı`} tone="sky" onClick={()=>setSelectedStatus("")} active={!selectedStatus}/>
-          <Kpi icon={FiCheckCircle} label="Düzeltilmiş" value={fmt(duzeltilmis)} hint={toplamSefer?`%${((duzeltilmis/toplamSefer)*100).toFixed(1)} pay`:"Veri yok"} tone="cyan" onClick={()=>setSelectedStatus("TARAFIMIZCA DÜZELTİLMİŞTİR")} active={selectedStatus==="TARAFIMIZCA DÜZELTİLMİŞTİR"}/>
-          <Kpi icon={FiFileText} label="Orijinale Çekilmiş" value={fmt(orjinaleCekilmis)} hint={toplamSefer?`%${((orjinaleCekilmis/toplamSefer)*100).toFixed(1)} pay`:"Veri yok"} tone="emerald" onClick={()=>setSelectedStatus("TARAFIMIZCA ORİJİNALE ÇEKİLMİŞTİR")} active={selectedStatus==="TARAFIMIZCA ORİJİNALE ÇEKİLMİŞTİR"}/>
-          <Kpi icon={FiAlertTriangle} label="Boş Açıklama" value={fmt(bosAciklama)} hint={bosAciklama?"Kontrol edilmesi önerilir":"Eksik açıklama yok"} tone="amber"/>
-        </div>
-
-        <div className="mb-4 grid gap-4 xl:grid-cols-[1.45fr_.75fr]">
-          <Surface className="overflow-hidden"><ChartHead icon={FiTrendingUp} title="Zaman İçinde Operasyon Yoğunluğu" subtitle="Günlük evrak ve sefer hareketi — dönem davranışını tek bakışta görün" right={<span className="rounded-full bg-sky-50 px-2.5 py-1 text-[10px] font-black text-sky-600 dark:bg-sky-500/10">{dailySeries.length} gün</span>}/><div className="h-[340px] p-4"><ResponsiveContainer width="100%" height="100%"><AreaChart data={dailySeries} margin={{top:10,right:10,left:-12,bottom:0}}><defs><linearGradient id="evrakArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#0ea5e9" stopOpacity={.32}/><stop offset="100%" stopColor="#0ea5e9" stopOpacity={0}/></linearGradient><linearGradient id="seferArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#06b6d4" stopOpacity={.18}/><stop offset="100%" stopColor="#06b6d4" stopOpacity={0}/></linearGradient></defs><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,.18)"/><XAxis dataKey="label" tick={{fontSize:10,fill:"#94a3b8"}} axisLine={false} tickLine={false} minTickGap={26}/><YAxis tick={{fontSize:10,fill:"#94a3b8"}} axisLine={false} tickLine={false}/><ReTooltip contentStyle={tooltipStyle} labelFormatter={(_,p)=>p?.[0]?.payload?.date?fullDate(p[0].payload.date):""}/><Area type="monotone" dataKey="sefer" name="Sefer" stroke="#06b6d4" strokeWidth={2.5} fill="url(#seferArea)"/><Area type="monotone" dataKey="evrak" name="Evrak" stroke="#0ea5e9" strokeWidth={2.5} fill="url(#evrakArea)"/></AreaChart></ResponsiveContainer></div></Surface>
-
-          <Surface className="overflow-hidden"><ChartHead icon={FiZap} title="Hızlı İçgörüler" subtitle="Bu filtre kapsamındaki en güçlü sinyaller"/><div className="space-y-3 p-4">
-            {[{icon:FiLayers,label:"En yoğun proje",value:topProject?.name||"—",sub:topProject?`${fmt(topProject.value)} sefer`:"Veri yok"},{icon:FiMapPin,label:"En yoğun lokasyon",value:topLocation?.name||"—",sub:topLocation?`${fmt(topLocation.value)} sefer`:"Veri yok"},{icon:FiActivity,label:"Düzeltme oranı",value:toplamSefer?`%${((duzeltilmis/toplamSefer)*100).toFixed(1)}`:"—",sub:"Toplam sefere göre"}].map((x,i)=><motion.div key={x.label} whileHover={{x:4}} className="flex items-center gap-3 rounded-2xl border border-slate-100 p-3.5 transition hover:border-sky-200 hover:bg-sky-50/40 dark:border-white/[.06] dark:hover:bg-sky-500/[.04]"><div className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-slate-500 dark:bg-white/5 dark:text-slate-300"><x.icon/></div><div className="min-w-0"><div className="text-[10px] font-black uppercase tracking-wider text-slate-400">{x.label}</div><div className="truncate text-sm font-black text-slate-800 dark:text-white">{x.value}</div><div className="text-[11px] font-semibold text-slate-400">{x.sub}</div></div></motion.div>)}
-          </div></Surface>
-        </div>
-
-        <div className="mb-4 grid gap-4 2xl:grid-cols-2">
-          <Surface className="overflow-hidden"><ChartHead icon={FiLayers} title="Proje Bazlı Sefer Dağılımı" subtitle="En yüksek hacimli projeler — çubuğa tıklayın, raporu o projeye indirin" right={selectedProjeKey&&<button onClick={()=>setSelectedProjeKey("")} className="text-[11px] font-black text-sky-600">Proje filtresini kaldır</button>}/><div className="h-[430px] p-4"><ResponsiveContainer width="100%" height="100%"><BarChart layout="vertical" data={projeSeries.slice(0,12)} margin={{top:4,right:24,left:18,bottom:4}}><CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(148,163,184,.16)"/><XAxis type="number" tick={{fontSize:10,fill:"#94a3b8"}} axisLine={false} tickLine={false}/><YAxis type="category" dataKey="name" width={132} tick={{fontSize:10,fill:"#64748b",fontWeight:700}} axisLine={false} tickLine={false}/><ReTooltip contentStyle={tooltipStyle} formatter={v=>[`${fmt(v)} sefer`,"Sefer"]}/><Bar dataKey="value" fill="#0ea5e9" radius={[0,8,8,0]} onClick={d=>d?.key&&setSelectedProjeKey(d.key)} cursor="pointer"/></BarChart></ResponsiveContainer></div></Surface>
-
-          <Surface className="overflow-hidden"><ChartHead icon={FiMapPin} title="Lokasyon Bazlı Sefer Dağılımı" subtitle="Operasyon yoğunluğunu lokasyon bazında karşılaştırın" right={selectedLokasyonId&&<button onClick={()=>setSelectedLokasyonId("")} className="text-[11px] font-black text-sky-600">Lokasyon filtresini kaldır</button>}/><div className="h-[430px] p-4"><ResponsiveContainer width="100%" height="100%"><BarChart layout="vertical" data={lokasyonSeries.slice(0,12)} margin={{top:4,right:24,left:18,bottom:4}}><CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(148,163,184,.16)"/><XAxis type="number" tick={{fontSize:10,fill:"#94a3b8"}} axisLine={false} tickLine={false}/><YAxis type="category" dataKey="name" width={132} tick={{fontSize:10,fill:"#64748b",fontWeight:700}} axisLine={false} tickLine={false}/><ReTooltip contentStyle={tooltipStyle} formatter={v=>[`${fmt(v)} sefer`,"Sefer"]}/><Bar dataKey="value" fill="#06b6d4" radius={[0,8,8,0]} onClick={d=>{const found=lokasyonOptions.find(o=>o.ad===d?.name);if(found)setSelectedLokasyonId(found.id)}} cursor="pointer"/></BarChart></ResponsiveContainer></div></Surface>
-        </div>
-
-        <Surface className="mb-4 overflow-hidden"><ChartHead icon={FiFileText} title="Evrak Açıklama Analizi" subtitle="Açıklama kalitesini ve operasyon türlerini birlikte inceleyin"/><div className="grid gap-4 p-4 xl:grid-cols-[.8fr_1.2fr]">
-          <div className="h-[380px]"><ResponsiveContainer width="100%" height="100%"><PieChart><ReTooltip contentStyle={tooltipStyle} formatter={(v,n,p)=>[`${fmt(v)} kayıt · %${p.payload.pct}`,n]}/><Pie data={aciklamaSeries.slice(0,8)} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={82} outerRadius={126} paddingAngle={2} stroke="transparent">{aciklamaSeries.slice(0,8).map((_,i)=><Cell key={i} fill={CHART_COLORS[i%CHART_COLORS.length]}/>)}</Pie><text x="50%" y="48%" textAnchor="middle" fill="#64748b" fontSize="11" fontWeight="700">TOPLAM AÇIKLAMA</text><text x="50%" y="56%" textAnchor="middle" fill="#0f172a" fontSize="24" fontWeight="900">{fmt(aciklamaSeries.reduce((s,x)=>s+x.value,0))}</text></PieChart></ResponsiveContainer></div>
-          <div className="grid content-start gap-2">{aciklamaSeries.slice(0,10).map((r,i)=><motion.button key={r.name} whileHover={{x:3}} onClick={()=>setSelectedStatus(normalize(r.name)==="(BOŞ)"?"":normalize(r.name))} className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 rounded-xl border border-slate-100 px-3.5 py-3 text-left transition hover:border-sky-200 hover:bg-sky-50/40 dark:border-white/[.06] dark:hover:bg-sky-500/[.04]"><span className="h-2.5 w-2.5 rounded-full" style={{background:CHART_COLORS[i%CHART_COLORS.length]}}/><span className="min-w-0 truncate text-xs font-bold text-slate-600 dark:text-slate-300" title={r.name}>{r.name}</span><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-black text-slate-500 dark:bg-white/5">%{r.pct}</span><span className="w-16 text-right text-xs font-black tabular-nums text-slate-900 dark:text-white">{fmt(r.value)}</span></motion.button>)}</div>
-        </div></Surface>
-      </>}
+  const [exporting,setExporting]=useState(false);
+  const exportLock=useRef(false);
+  const {canUseAction}=usePermissions();
+  const totalDetails=aciklamaSeries.reduce((s,r)=>s+r.value,0);
+  const exportSummary=async()=>{
+    if(loading||exportLock.current||!scopedEvraklar.length)return;
+    if(!canUseAction('/evrak-raporlari','export')){evoraToast('warning','Excel dışa aktarma yetkiniz yok.');return;}
+    exportLock.current=true;setExporting(true);
+    try{
+      const wb=new ExcelJS.Workbook();wb.creator='EVORA';
+      const add=(name,headers,rows,widths)=>{const sh=wb.addWorksheet(name);sh.addRow(headers);rows.forEach(r=>sh.addRow(r));sh.columns=widths.map(width=>({width}));sh.views=[{state:'frozen',ySplit:1}];sh.autoFilter={from:{row:1,column:1},to:{row:Math.max(1,rows.length+1),column:headers.length}};sh.getRow(1).height=25;sh.getRow(1).eachCell(c=>{c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF245E9E'}};c.font={bold:true,color:{argb:'FFFFFFFF'}};c.alignment={vertical:'middle'};});for(let i=2;i<=sh.rowCount;i++){sh.getRow(i).eachCell(c=>{c.fill={type:'pattern',pattern:'solid',fgColor:{argb:i%2===0?'FFF1F5FA':'FFFFFFFF'}};});}return sh;};
+      add('Özet',['Gösterge','Değer'],[['Başlangıç',startDate||'Tümü'],['Bitiş',endDate||'Tümü'],['Lokasyon',selectedLokasyonId?lokasyonlar[selectedLokasyonId]||selectedLokasyonId:'Tümü'],['Proje',selectedProjeKey?projeNameByKey[selectedProjeKey]||selectedProjeKey:'Tümü'],['Açıklama',selectedStatus||'Tümü'],['Arama',search||'—'],['Evrak sayısı',scopedEvraklar.length],['Toplam sefer',toplamSefer],['Düzeltilmiş',duzeltilmis],['Orijinale çekilmiş',orjinaleCekilmis],['Boş açıklama',bosAciklama]],[25,45]);
+      add('Günlük hareket',['Tarih','Evrak','Sefer'],dailySeries.map(r=>[r.date,r.evrak,r.sefer]),[18,18,18]);
+      add('Projeler',['Proje','Sefer'],projeSeries.map(r=>[r.name,r.value]),[50,20]);
+      add('Lokasyonlar',['Lokasyon','Sefer'],lokasyonSeries.map(r=>[r.name,r.value]),[45,20]);
+      add('Açıklamalar',['Açıklama','Detay sayısı','Pay (%)'],aciklamaSeries.map(r=>[r.name,r.value,r.pct]),[65,20,20]);
+      const buffer=await wb.xlsx.writeBuffer();saveAs(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`EVORA_Evrak_Raporu_${toInputDate(new Date())}.xlsx`);evoraToast('success','Evrak analiz raporu oluşturuldu.');
+    }catch(e){evoraToast('error',e?.message||'Excel oluşturulamadı.');}finally{exportLock.current=false;setExporting(false);}
+  };
+  const statusOptions=useMemo(()=>[...new Set(evraklar.flatMap(e=>(e.evrakseferler||[]).map(s=>normalize(s.aciklama))).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'tr')),[evraklar]);
+  const selectStatus=v=>setSelectedStatus(old=>old===v?'':v);
+  return <div className="ev44 ev44-evrak">
+    <header className="ev44-head"><div className="ev44-title"><div className="ev44-title-icon"><FiActivity size={23}/></div><div><div className="evora-eyebrow">EVORA / RAPORLAMA</div><h1>Evrak Raporları</h1><p>Sefer, proje, lokasyon ve evrak açıklama analizleri</p></div></div><div className="ev44-actions"><button className="evora-btn" onClick={()=>navigate('/anasayfa')}><FiHome/> Genel bakış</button><button className="evora-btn" data-permission-action="export" disabled={loading||exporting||!scopedEvraklar.length} onClick={exportSummary}><FiDownload/> Analiz Excel</button><button className="evora-btn evora-btn--primary" disabled={loading||exporting} onClick={()=>load(true)}><FiRefreshCw/> Yenile</button></div></header>
+    <section className="ev44-filters"><div className="ev44-filter-grid">
+      <label>Başlangıç<input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)}/></label><label>Bitiş<input type="date" value={endDate} onChange={e=>setEndDate(e.target.value)}/></label>
+      <label>Lokasyon<select value={selectedLokasyonId} onChange={e=>setSelectedLokasyonId(e.target.value)}><option value="">Tüm lokasyonlar</option>{lokasyonOptions.map(o=><option key={o.id} value={o.id}>{o.ad}</option>)}</select></label>
+      <label>Proje<select value={selectedProjeKey} onChange={e=>setSelectedProjeKey(e.target.value)}><option value="">Tüm projeler</option>{projeOptions.map(o=><option key={o.id} value={o.id}>{o.ad}</option>)}</select></label>
+      <label>Açıklama<select value={selectedStatus} onChange={e=>setSelectedStatus(e.target.value)}><option value="">Tüm açıklamalar</option>{statusOptions.map(o=><option key={o} value={o}>{o}</option>)}</select></label>
+      <label>Akıllı arama<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Sefer, proje, açıklama…"/></label>
+    </div><div className="ev44-quick"><span>Hızlı dönem</span>{[7,30,90].map(d=><button key={d} className="evora-btn" onClick={()=>setPreset(d)}>Son {d} gün</button>)}<button className="evora-btn" disabled={!hasAnyFilter} onClick={clearAll}><FiX/> Filtreleri temizle</button><span style={{marginLeft:'auto'}}>{fmt(scopedEvraklar.length)} evrak · {hasAnyFilter?'Filtreli görünüm':'Tüm kayıtlar'}</span></div></section>
+    <div className="ev44-metrics four"><ReportMetric icon={FiTrendingUp} label="Toplam sefer" value={toplamSefer} detail={`${fmt(scopedEvraklar.length)} evrak`} active={!selectedStatus} onClick={()=>setSelectedStatus('')}/><ReportMetric icon={FiCheckCircle} label="Düzeltilmiş" value={duzeltilmis} tone="cyan" active={selectedStatus==='TARAFIMIZCA DÜZELTİLMİŞTİR'} onClick={()=>selectStatus('TARAFIMIZCA DÜZELTİLMİŞTİR')}/><ReportMetric icon={FiFileText} label="Orijinale çekilmiş" value={orjinaleCekilmis} tone="green" active={selectedStatus==='TARAFIMIZCA ORİJİNALE ÇEKİLMİŞTİR'} onClick={()=>selectStatus('TARAFIMIZCA ORİJİNALE ÇEKİLMİŞTİR')}/><ReportMetric icon={FiAlertTriangle} label="Boş açıklama" value={bosAciklama} tone="amber"/></div>
+    {error&&<div className="ev44-error" role="alert">{error}</div>}
+    <div className="ev44-chart-grid">
+      <ReportChart title="Günlük operasyon hareketi" sub={`${dailySeries.length} gün · Evrak ve sefer sayısı`} extra={<span className="ev44-legend"><i style={{background:'#438bd7'}}/>Sefer <i style={{background:'#19a7b9'}}/>Evrak</span>}>
+        {dailySeries.length?<ResponsiveContainer width="100%" height="100%"><AreaChart data={dailySeries} margin={{top:5,right:8,left:0,bottom:0}}><CartesianGrid stroke="var(--ev-line)" strokeDasharray="3 4" vertical={false}/><XAxis dataKey="label" tick={{fontSize:10,fill:'var(--ev-muted)'}} minTickGap={25}/><YAxis width={45} tick={{fontSize:10,fill:'var(--ev-muted)'}}/><ReTooltip contentStyle={tooltipStyle} labelStyle={{color:'#fff'}}/><Area type="monotone" dataKey="sefer" name="Sefer" stroke="#438bd7" fill="#438bd7" fillOpacity={.14} isAnimationActive={false}/><Area type="monotone" dataKey="evrak" name="Evrak" stroke="#19a7b9" fill="#19a7b9" fillOpacity={.08} isAnimationActive={false}/></AreaChart></ResponsiveContainer>:<div className="ev44-empty">Bu dönemde kayıt yok</div>}
+      </ReportChart>
+      <ReportChart title="Evrak açıklama dağılımı" sub={`${fmt(totalDetails)} sefer detayı · Açıklamaya göre filtreleyin`}><div className="ev44-donut"><div className="ev44-donut-plot">{totalDetails?<ResponsiveContainer width="100%" height="100%"><PieChart><ReTooltip contentStyle={tooltipStyle}/><Pie data={aciklamaSeries} dataKey="value" nameKey="name" innerRadius="54%" outerRadius="86%" stroke="none" isAnimationActive={false}>{aciklamaSeries.map((r,i)=><Cell key={r.name} fill={CHART_COLORS[i%CHART_COLORS.length]} onClick={()=>selectStatus(normalize(r.name)==='(BOŞ)'?'':normalize(r.name))}/>)}</Pie><text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" fill="var(--ev-text)" fontSize="15" fontWeight="700">{fmt(totalDetails)}</text></PieChart></ResponsiveContainer>:<div className="ev44-empty">Veri yok</div>}</div><div className="ev44-donut-list"><ReportBars rows={aciklamaSeries} colors={CHART_COLORS} limit={aciklamaSeries.length} onPick={r=>selectStatus(normalize(r.name)==='(BOŞ)'?'':normalize(r.name))}/></div></div></ReportChart>
+      <ReportChart title="Proje bazlı sefer dağılımı" sub="En yüksek hacimli 12 proje" extra={selectedProjeKey&&<button className="evora-btn" onClick={()=>setSelectedProjeKey('')}>Filtreyi kaldır</button>}><ReportBars rows={projeSeries} activeKey={selectedProjeKey} colors={CHART_COLORS} onPick={r=>setSelectedProjeKey(old=>old===r.key?'':r.key)}/></ReportChart>
+      <ReportChart title="Lokasyon bazlı sefer dağılımı" sub="En yüksek hacimli 12 lokasyon" extra={selectedLokasyonId&&<button className="evora-btn" onClick={()=>setSelectedLokasyonId('')}>Filtreyi kaldır</button>}><ReportBars rows={lokasyonSeries} colors={CHART_COLORS} onPick={r=>{const id=lokasyonOptions.find(o=>o.ad===r.name)?.id;if(id)setSelectedLokasyonId(old=>String(old)===String(id)?'':id);}}/></ReportChart>
     </div>
+    <div className="ev44-info"><FiActivity/><span>En yoğun proje: <strong>{topProject?.name||'—'}</strong></span><span>· En yoğun lokasyon: <strong>{topLocation?.name||'—'}</strong></span><span>· Düzeltme / toplam sefer: <strong>{toplamSefer?`%${((duzeltilmis/toplamSefer)*100).toFixed(1)}`:'—'}</strong></span></div>
+    {(loading||exporting)&&<div className="ev44-loading-scope"><EvoraLoading blocking={false} message={exporting?'Excel hazırlanıyor…':'Evrak raporları yükleniyor…'} detail={exporting?'Analiz dosyası oluşturuluyor.':'Evrak, proje ve lokasyon verileri işleniyor.'}/></div>}
   </div>;
 }

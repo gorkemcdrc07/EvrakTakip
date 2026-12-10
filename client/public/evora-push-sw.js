@@ -1,0 +1,4 @@
+self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
+/* Dedicated scope: /evora-push/. Does not cache or intercept EVORA requests. */
+self.addEventListener('push',event=>{let data={};try{data=event.data.json()||{};}catch{};const title=typeof data.title==='string'?data.title.slice(0,100):'EVORA';const body=typeof data.body==='string'?data.body.slice(0,300):'Yeni bildirimin var.';event.waitUntil(self.registration.showNotification(title,{body,tag:'evora-'+String(data.tag||'notice').slice(0,80),icon:'/evora-push-icon.png',badge:'/evora-push-icon.png'}));});
+self.addEventListener('notificationclick',event=>{event.notification.close();event.waitUntil((async()=>{const target=new URL('/',self.location.origin).href;const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});const existing=windows.find(w=>w.url===target);if(existing)return existing.focus();return self.clients.openWindow(target);})());});
