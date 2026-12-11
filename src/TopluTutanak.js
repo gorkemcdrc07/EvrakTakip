@@ -10,7 +10,7 @@ import {
 import 'react-datepicker/dist/react-datepicker.css';
 import './TopluTutanak.css';
 import './evora-documents.css';
-import {EvoraLoading,evoraToast} from './EvoraFeedback';
+import {evoraToast} from './EvoraFeedback';
 
 import { useNavigate } from "react-router-dom";
 // ✅ Supabase client
@@ -1046,7 +1046,7 @@ const TopluTutanak = ({tabId}={}) => {
                     <span>Tüm hakları saklıdır</span>
                 </footer>
             </div>
-            {(loading||vknLoading||creating||creatingPdf)&&<EvoraLoading message={loading?'TMS seferleri yükleniyor…':vknLoading?'Firma bilgileri eşleştiriliyor…':creating?'Word arşivi hazırlanıyor…':'PDF arşivi hazırlanıyor…'} detail={vknLoading?`%${vknProgress} · ${vknFound} eşleşme / ${vknTotal} firma`:'Lütfen bekleyin.'}/>}
+            
         </div>
     );
 };
