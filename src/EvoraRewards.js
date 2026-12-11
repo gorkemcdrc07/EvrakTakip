@@ -44,7 +44,7 @@ async function loadStats(username,role){
  const now=new Date(),p=periods(now),actions=actionsFor(role),end=now.toISOString();
  const totalPromise=actions.length?supabase.from('app_audit_logs').select('id',{head:true,count:'exact'}).eq('username',username).in('action',actions).lte('created_at',end):Promise.resolve({count:0});
  const rows=[];let offset=0,expected=null;const limit=500;
- while(true){const result=await supabase.from('app_audit_logs').select('id,action,entity_type,screen_path,created_at',{count:'exact'}).eq('username',username).gte('created_at',startISO(p.oldest)).lte('created_at',end).order('created_at',{ascending:true}).order('id',{ascending:true}).range(offset,offset+limit-1);
+ while(true){const result=await supabase.from('app_audit_logs').select('id,action,entity_type,entity_id,metadata,screen_path,created_at',{count:'exact'}).eq('username',username).gte('created_at',startISO(p.oldest)).lte('created_at',end).order('created_at',{ascending:true}).order('id',{ascending:true}).range(offset,offset+limit-1);
   if(result.error||!Array.isArray(result.data)||!Number.isFinite(result.count))throw Error('İşlem geçmişi alınamadı.');if(expected===null)expected=result.count;if(expected!==result.count)throw Error('Geçmiş değişti, yeniden deneyin.');if(expected>30000)throw Error('35 günlük geçmiş sorgu sınırını aşıyor. Sunucu taraflı özet gerekli.');rows.push(...result.data);offset+=result.data.length;if(offset>=expected)break;if(!result.data.length)throw Error('İşlem geçmişi eksik döndü.');}
  const all=await totalPromise;if(all.error||!Number.isFinite(all.count))throw Error('XP geçmişi alınamadı.');return makeStats(rows,all.count,role,now);
 }
@@ -70,7 +70,7 @@ export function RewardProvider({children}){
  useEffect(()=>{if(cloud)refreshWallet();},[cloud,refreshWallet]);
  const coinPilot=enabled&&['admin','kargo_takip'].includes(role)&&!!cloud;
  const documentCoin=enabled&&['admin','evrak_takip'].includes(role)&&!!cloud;
- const saveCoinOperation=async (allowed,rpc,receiptModel,payload,request)=>{if(!allowed||!cloud)throw Error('Güvenli yetkili hesabınla yeniden giriş yap.');await cloud.verify(cloud.client);if(liveConnection.current!==cloud)throw Error('Hesap değişti.');const r=await cloud.client.rpc(rpc,{p_request:request,p_payload:payload});if(r.error){const error=Error(coinCargoError(r.error));error.knownFailure=/EVORA_(DUPLICATE_SHIPMENT|DUPLICATE_DOCUMENT|INVALID_CARGO|INVALID_DOCUMENT|ROLE_REQUIRED)/.test(String(r.error.message));throw error;}const receipt=receiptModel(r.data);if(liveConnection.current===cloud)void refreshWallet();return receipt;};
+ const saveCoinOperation=async (allowed,rpc,receiptModel,payload,request)=>{if(!allowed||!cloud)throw Error('Güvenli yetkili hesabınla yeniden giriş yap.');await cloud.verify(cloud.client);if(liveConnection.current!==cloud)throw Error('Hesap değişti.');const r=await cloud.client.rpc(rpc,{p_request:request,p_payload:payload});if(r.error){const error=Error(coinCargoError(r.error));error.knownFailure=/EVORA_(DUPLICATE_SHIPMENT|DUPLICATE_DOCUMENT|INVALID_CARGO|INVALID_DOCUMENT|ROLE_REQUIRED)/.test(String(r.error.message));throw error;}const receipt=receiptModel(r.data);if(liveConnection.current===cloud)await refreshWallet();return receipt;};
  const saveCoinCargo=(payload,request)=>saveCoinOperation(coinPilot,'evora_save_cargo_v69',cargoReceipt,payload,request);
  const saveCoinDocument=(payload,request)=>saveCoinOperation(documentCoin,'evora_save_document_v69',documentReceipt,payload,request);
  const [noticeState,setNoticeState]=useState(()=>({key,rows:read(key+':inbox',[])}));
@@ -110,7 +110,7 @@ export function RewardProvider({children}){
  const selectCharm=id=>{if(!enabled||activeKey.current!==key)return;try{equipCharm(window.localStorage,key,id);setChestRevision(v=>v+1);evoraToast('success',id?'Rozetin profilinde etkinleştirildi.':'Profil rozeti kaldırıldı.','Rozet koleksiyonu');}catch(e){evoraToast('error',e.message||'Rozet seçilemedi.','Rozet koleksiyonu');}};
  const theme=(enabled&&shopChoice(prefs.theme,'theme',owned))||validItem(enabled?prefs.theme:'classic','theme',stats?.level||1),effect=(enabled&&shopChoice(prefs.effect,'effect',owned))||validItem(enabled?prefs.effect:'none','effect',stats?.level||1);
  useEffect(()=>{const root=document.documentElement;if(enabled)root.dataset.evRewardTheme=theme.id;else delete root.dataset.evRewardTheme;return()=>{delete root.dataset.evRewardTheme}},[theme.id,enabled]);
- return <RewardContext.Provider value={{enabled,chestCollection,offers,openChest,selectCharm,activeCharm,profileBackground,profileTitle,stats,loading:state.key!==key||state.loading,error:state.key===key?state.error:null,prefs,theme,effect,avatar,chooseAvatar,owned,legacyOwned,cloudWallet,cloudError,assigned,historyConnection:cloud,connected:!!cloud,coinPilot,saveCoinCargo,documentCoin,saveCoinDocument,adminConnection:role==='admin'&&username==='admin'?cloud:null,onCloudConnection,refreshWallet,notices,markRead,buy,updatePrefs,refresh:()=>setRevision(n=>n+1)}}>{children}</RewardContext.Provider>;
+ return <RewardContext.Provider value={{enabled,chestCollection,offers,openChest,selectCharm,activeCharm,profileBackground,profileTitle,stats,loading:state.key!==key||state.loading,error:state.key===key?state.error:null,prefs,theme,effect,avatar,chooseAvatar,owned,legacyOwned,cloudWallet,cloudError,assigned,historyConnection:cloud,connected:!!cloud,coinPilot,saveCoinCargo,documentCoin,saveCoinDocument,adminConnection:role==='admin'&&username==='admin'?cloud:null,onCloudConnection,refreshWallet,notices,markRead,buy,updatePrefs,refresh:()=>{setRevision(n=>n+1);void refreshWallet();}}}>{children}</RewardContext.Provider>;
 }
 function Track({value}){return <span className="evreward-track"><i style={{width:`${Math.min(100,Math.max(0,value))}%`}}/></span>}
 function Metrics({s}){return <div className="ev50-metrics">{[['Toplam XP',fmt(s.xp),Zap],['Seviye',s.level,Award],['Bugünkü işlem',fmt(s.todayStats.count),Activity],['Bugünkü yeni kayıt',fmt(s.today),Flame]].map(([n,v,Icon])=><section key={n}><Icon size={18}/><small>{n}</small><strong>{v}</strong></section>)}</div>}
@@ -173,17 +173,54 @@ function CoinHistory({start,day}){
  const current=result?.cloud===cloud&&result?.start===start&&result?.day===day&&result?.revision===revision&&result?.wallet===cloudWallet?result:null;
  return <section className="ev50-panel"><div className="ev50-row"><h3>Coin geçmişim</h3><button type="button" onClick={()=>setRevision(n=>n+1)}>Yenile</button></div><p>Seçili dönemde cüzdanına işlenen son 100 kredi. Yalnızca doğrulanmış kazanımlar gösterilir.</p>{!cloud?<p>Coin geçmişi için güvenli hesabınla giriş yap.</p>:!current?<p>Coin geçmişi yükleniyor…</p>:current.error?<p role="alert">Coin geçmişi alınamadı. Yeniden dene.</p>:!current.rows.length?<p>Bu dönemde cüzdana işlenen coin yok.</p>:<div className="ev50-tablewrap"><table><thead><tr><th>Tarih / Saat</th><th>Kaynak</th><th>Coin</th><th>Durum</th></tr></thead><tbody>{current.rows.map(r=><tr key={r.reference}><td>{new Date(r.created_at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'})}</td><td>{r.reference.startsWith('evrak-v69:')?'Evrak kaydı':r.reference.startsWith('cargo-v64:')?'Kargo kaydı':'Diğer kredi'}</td><td className="ev54-gold">+{fmt(r.amount)} EC</td><td className="ev50-positive">Cüzdana işlendi</td></tr>)}</tbody></table></div>}</section>;
 }
+function operationCoinRef(r){
+ if(!r.created)return null;
+ if(r.entityType==='evraklar'&&r.entityId)return 'evrak-v69:'+r.entityId;
+ if(r.entityType==='kargo_bilgileri'&&typeof r.coinReference==='string'&&/^cargo-v64:[0-9]+$/.test(r.coinReference))return r.coinReference;
+ return null;
+}
+function useOperationCoins(rows){
+ const {historyConnection:cloud,cloudWallet}=useRewards();
+ const refKey=JSON.stringify([...new Set(rows.map(operationCoinRef).filter(Boolean))].sort());
+ const [state,setState]=useState(null);
+ useEffect(()=>{
+  if(!cloud)return;
+  let alive=true;
+  (async()=>{
+   try{
+    const refs=JSON.parse(refKey);
+    const uid=await cloud.verify(cloud.client);
+    const credits=refs.length?await cloud.client.from('evora_coin_credits_v55').select('reference,amount').eq('user_id',uid).in('reference',refs):{data:[]};
+    if(credits.error)throw credits.error;
+    if(alive)setState({cloud,wallet:cloudWallet,refKey,amounts:Object.fromEntries((credits.data||[]).map(c=>[c.reference,c.amount]))});
+   }catch(e){if(alive)setState({cloud,wallet:cloudWallet,refKey,error:true});}
+  })();
+  return()=>{alive=false;};
+ },[cloud,cloudWallet,refKey]);
+ const current=state?.cloud===cloud&&state?.wallet===cloudWallet&&state?.refKey===refKey?state:null;
+ return r=>{
+  if(!r.created)return '\u2014';
+  const ref=operationCoinRef(r);
+  if(!ref)return r.entityType==='kargo_bilgileri'?'Coin ge\u00e7mi\u015fine bak':'\u2014';
+  if(!cloud)return 'Hesab\u0131 do\u011frula';
+  if(!current)return 'Y\u00fckleniyor\u2026';
+  if(current.error)return 'Al\u0131namad\u0131';
+  const amount=current.amounts[ref];
+  return amount>0?'+'+fmt(amount)+' EC':'0 EC';
+ };
+}
 function Dashboard({s}){
  const {access}=usePermissions(),role=access?.role||'user',[dailyGoal,weeklyGoal,monthlyGoal]=goalLimits(role,s.goalPlan);
  const {cloudWallet}=useRewards(),[period,setPeriod]=useState('week'),[page,setPage]=useState(0);
  const start=period==='day'?s.day:period==='week'?s.periods.week:s.periods.month,summary=period==='day'?s.todayStats:s[period];
  const rows=s.activity.filter(r=>r.day>=start).slice().reverse(),pages=Math.max(1,Math.ceil(rows.length/8)),p=Math.min(page,pages-1),earned=badges(s,role).filter(b=>b.earned),goal=Math.min(100,s.today/dailyGoal*100);
+ const coinText=useOperationCoins(rows.slice(p*8,p*8+8));
  return <div className="ev54-dashboard"><div className="ev54-section-heading"><div><small>İLERLEMEN SENİNLE</small><h3>Performans özeti</h3></div><span>Türkiye saati · {short(s.day)}</span></div>
  <div className="ev54-metrics"><CareerMetric kind="xp" label="Toplam deneyim" value={fmt(s.xp)+' XP'} detail={`Bu hafta +${fmt(s.week.created*10)} XP`}/><CareerMetric kind="coin" label="EVORA Coin" value={cloudWallet?fmt(cloudWallet.balance)+' EC':'— EC'} detail={cloudWallet?'Bulut cüzdanı':'Ayarlar · Hesabı doğrula'}/><CareerMetric kind="fire" label="Kayıt serisi" value={`${s.streak} gün`} detail="Son 35 gün"/><CareerMetric kind="trophy" label="Bugünkü işlemler" value={fmt(s.todayStats.count)} detail={`${fmt(s.today)} başarılı yeni kayıt`}/></div>
  <div className="ev54-split"><section className="ev50-panel ev54-analysis"><div className="ev50-row"><div><small className="ev54-kicker">KİŞİSEL ANALİZ</small><h3>Çalışma ritmin</h3></div><div className="ev50-switch">{[['day','Bugün'],['week','Bu hafta'],['month','Bu ay']].map(([k,n])=><button key={k} className={period===k?'selected':''} onClick={()=>{setPeriod(k);setPage(0)}}>{n}</button>)}</div></div><div className="ev54-chart-summary"><strong>{fmt(summary.count)} <small>işlem</small></strong><span>{fmt(summary.created)} yeni kayıt</span><span>+{fmt(summary.created*10)} XP</span></div><ActivityChart s={s} period={period}/><p className="ev50-legend">● Tüm kayıtlı işlemler <span>● XP kazandıran yeni kayıtlar</span></p></section>
  <section className="ev50-panel ev54-goal"><div className="ev54-kicker">GÜNLÜK HEDEF</div><h3>Her adım bir başarı</h3><p className="ev63-goal-source">{goalSourceText(s.goalPlan)}</p><div className="ev54-goal-ring" style={{'--ring':`${goal}%`}}><div><Trophy size={24}/><strong>{s.today}<small> / {dailyGoal}</small></strong><span>{s.today>=dailyGoal?'Tamamlandı':'Yeni kayıt'}</span></div></div><p>{s.today>=dailyGoal?'Hedefini tamamladın. Emeğine sağlık!':`Hedefine ${dailyGoal-s.today} kayıt kaldı.`}</p><div className="ev60-goal-mini"><div><span>Haftalık hedef</span><b>{s.week.created} / {weeklyGoal}</b><Track value={Math.min(100,s.week.created/weeklyGoal*100)}/></div><div><span>Aylık hedef</span><b>{s.month.created} / {monthlyGoal}</b><Track value={Math.min(100,s.month.created/monthlyGoal*100)}/></div></div><div className="ev54-goal-foot"><span>En iyi gün <b>{s.best}</b></span><span>Bu ay <b>{fmt(s.month.created)}</b></span></div></section></div>
  <section className="ev50-panel ev54-badge-strip"><div><small className="ev54-kicker">KOLEKSİYON</small><h3>Kazandığın başarılar <span>{earned.length} / {badges(s,role).length}</span></h3></div><div>{badges(s,role).map(b=><span key={b.name} className={b.earned?'earned':''} title={b.name+' · '+b.detail}><i>{b.icon}</i><small>{b.name}</small>{!b.earned&&<Lock size={12}/>}</span>)}</div></section>
- <CoinHistory start={start} day={s.day}/><div className="ev54-split ev54-bottom"><section className="ev50-panel"><h3>İşlem geçmişim <span>{rows.length} işlem</span></h3><div className="ev50-tablewrap"><table><thead><tr><th>Tarih / Saat</th><th>İşlem</th><th>XP</th><th>Coin</th></tr></thead><tbody>{rows.slice(p*8,p*8+8).map(r=><tr key={r.id}><td>{new Date(r.at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'})}</td><td>{r.action}</td><td className={r.created?'ev50-positive':''}>{r.created?'+10':'—'}</td><td className="ev54-gold">{r.created?'Coin geçmişine bak':'—'}</td></tr>)}</tbody></table></div>{!rows.length&&<p>Seçili dönemde işlem kaydı yok.</p>}<div className="ev50-pager"><button disabled={p===0} onClick={()=>setPage(p-1)}>‹ Önceki</button><span>{p+1} / {pages}</span><button disabled={p>=pages-1} onClick={()=>setPage(p+1)}>Sonraki ›</button></div></section><section className="ev50-panel"><h3>Bu ay işlem dağılımı</h3>{s.breakdown.length?s.breakdown.map(([action,n])=><div className="ev50-breakdown" key={action}><span>{action}</span><Track value={100*n/Math.max(1,s.month.count)}/><b>{n}</b></div>):<p>Henüz kayıtlı işlem yok.</p>}</section></div></div>
+ <CoinHistory start={start} day={s.day}/><div className="ev54-split ev54-bottom"><section className="ev50-panel"><h3>İşlem geçmişim <span>{rows.length} işlem</span></h3><div className="ev50-tablewrap"><table><thead><tr><th>Tarih / Saat</th><th>İşlem</th><th>XP</th><th>Coin</th></tr></thead><tbody>{rows.slice(p*8,p*8+8).map(r=><tr key={r.id}><td>{new Date(r.at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'})}</td><td>{r.action}</td><td className={r.created?'ev50-positive':''}>{r.created?'+10':'—'}</td><td className="ev54-gold">{coinText(r)}</td></tr>)}</tbody></table></div>{!rows.length&&<p>Seçili dönemde işlem kaydı yok.</p>}<div className="ev50-pager"><button disabled={p===0} onClick={()=>setPage(p-1)}>‹ Önceki</button><span>{p+1} / {pages}</span><button disabled={p>=pages-1} onClick={()=>setPage(p+1)}>Sonraki ›</button></div></section><section className="ev50-panel"><h3>Bu ay işlem dağılımı</h3>{s.breakdown.length?s.breakdown.map(([action,n])=><div className="ev50-breakdown" key={action}><span>{action}</span><Track value={100*n/Math.max(1,s.month.count)}/><b>{n}</b></div>):<p>Henüz kayıtlı işlem yok.</p>}</section></div></div>
 }
 // V5.7: isolated theme preview; applying a theme requires the existing entitlement.
 function ThemeStudio({s}){

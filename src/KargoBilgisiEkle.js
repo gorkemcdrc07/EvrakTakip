@@ -193,13 +193,13 @@ export default function KargoBilgisiEkle({tabId}) {
         busy.current=true;setQuestion(false);setSaving(true);
         try{
             let earned=null;
-            if(coinPilot||pendingCoinRequest.current){
+            if(coinPilot||pendingCoinRequest.current||['admin','refika'].includes((localStorage.getItem('username')||'').trim().toLowerCase())){
                 if(!coinPilot)throw Error('Önce güvenli admin hesabını tekrar doğrula; önceki kayıt isteği bekliyor.');
                 pendingCoinRequest.current=nextCargoRequest(pendingCoinRequest.current,payload);
                 try{earned=await saveCoinCargo(payload,pendingCoinRequest.current.id);}catch(e){if(e.knownFailure)pendingCoinRequest.current=null;throw e;}
             }else{const {error}=await supabase.from('kargo_bilgileri').insert([payload]);if(error)throw error;}
             // A failure in audit logging must not turn an already saved cargo into a retry.
-            try{if(!earned?.replayed)await logAudit('Kargo kaydı ekledi','kargo_bilgileri',payload.gonderi_numarasi||'',null,payload,'/kargo-bilgisi-ekle');}catch(e){console.warn('Kargo kaydedildi; audit hatası',e);evoraToast('warning','Kargo kaydedildi ancak işlem günlüğü yazılamadı.');}
+            try{if(!earned?.replayed)await logAudit('Kargo kaydı ekledi','kargo_bilgileri',payload.gonderi_numarasi||'',null,payload,'/kargo-bilgisi-ekle',earned?{coin_reference:'cargo-v64:'+earned.cargo_id}:null);}catch(e){console.warn('Kargo kaydedildi; audit hatası',e);evoraToast('warning','Kargo kaydedildi ancak işlem günlüğü yazılamadı.');}
             if(!mounted.current)return;
             reset();setCelebration({total:payload.evrak_adedi,extra});
             evoraToast('success',`${payload.gonderi_numarasi} · ${payload.evrak_adedi} evrak kaydedildi.${coinAwardText(earned)}`,'Kargo kaydı tamamlandı');
