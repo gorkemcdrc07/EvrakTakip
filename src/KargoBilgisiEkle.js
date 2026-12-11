@@ -62,7 +62,7 @@ export default function KargoBilgisiEkle({tabId}) {
     const mounted=useRef(true);
     const update=next=>{dataRef.current=next;setFormData(next);};
     const focusScanner=()=>{if(active&&!busy.current&&!document.querySelector('dialog[open]'))scanner.current?.focus({preventScroll:true});};
-    const REQUIRED_IRSALIYE_LENGTH=16;
+    const REQUIRED_IRSALIYE_LENGTHS=[15,16];
     const normalizeScannerText = (text) => {
         if (!text || typeof text !== 'string') return '';
 
@@ -113,7 +113,18 @@ export default function KargoBilgisiEkle({tabId}) {
 
         const text = normalizeScannerText(rawText);
 
-        const patterns = [
+        try {
+    const parsed = JSON.parse(rawText.trim());
+    if (parsed && typeof parsed.no === 'string') {
+        return sanitizeIrsaliyeNo(parsed.no);
+    }
+} catch (_) {}
+
+if (/^[A-Z0-9]{15,16}$/i.test(text.trim())) {
+    return sanitizeIrsaliyeNo(text.trim());
+}
+
+const patterns = [
             /"no"\s*:\s*"([^"]+)"/i,
             /"no"\s*\.\s*"([^"]+)"/i,
             /\bno\b\s*[:.]\s*"([^"]+)"/i,
@@ -148,7 +159,7 @@ export default function KargoBilgisiEkle({tabId}) {
         const sfr=extractSfrValue(clean);
         const no=sfr||extractIrsaliyeNo(clean);
         if(!no){setScanStatus({type:'error',text:'Barkod okunamadı. Tekrar okutun veya elle girin.'});evoraToast('error','Okunan veride geçerli bir NO alanı bulunamadı.','Barkod okunamadı');return;}
-        if(!sfr&&no.length!==REQUIRED_IRSALIYE_LENGTH){setScanStatus({type:'error',text:'İrsaliye numarası 16 karakter olmalı.'});evoraToast('error',`İrsaliye numarası ${REQUIRED_IRSALIYE_LENGTH} karakter olmalı. Okunan: ${no.length}.`);return;}
+        if(!sfr&&!REQUIRED_IRSALIYE_LENGTHS.includes(no.length)){setScanStatus({type:'error',text:'İrsaliye numarası 16 karakter olmalı.'});evoraToast('error',`İrsaliye numarası 15 veya 16 karakter olmalı. Okunan: ${no.length}.`);return;}
         const key=sfr?'odakEvrakNo':'irsaliyeNo';const current=dataRef.current;
         const items=split(current[key]);
         if(items.includes(no)){setScanStatus({type:'info',text:`${no} zaten eklendi.`});evoraToast('info',`${no} zaten listede.`,'Mükerrer barkod');return;}
@@ -214,7 +225,7 @@ export default function KargoBilgisiEkle({tabId}) {
       <header className="ev36-head"><div><h1>Kargo Bilgisi Ekle</h1>{coinPilot&&<span className="evora-status evora-status--ok">Doğrulanmış kayıt · +5 EC (günlük sınır 500 EC)</span>}<p>Bilgileri sırayla doldurun ve kaydedin.</p></div><button type="button" className="evora-btn" onClick={()=>navigate('/app/anasayfa')}><ArrowLeft/> Ana sayfa</button></header>
       {loadError&&<div className="evora-callout">{loadError}<button type="button" className="evora-btn" onClick={loadLists}>Tekrar dene</button></div>}
       <form onSubmit={submit} className="ev36-form"><fieldset disabled={saving||!!celebration||loading}>
-        <section className="ev36-scanner"><div className="ev36-scan-heading"><ScanLine size={23}/><strong>Barkod okuyucu</strong><span className="evora-status evora-status--ok">Hazır</span></div><div className="ev36-scan-input"><input ref={scanner} value={scannerValue} className="evora-field" placeholder="Barkodu buraya okutun" aria-label="Barkod okuyucu" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={e=>{const v=e.target.value;setScannerValue(v);clearTimeout(timer.current);timer.current=setTimeout(()=>{if(v.trim().length>=3)handleScan(v);},120);}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();handleScan(scannerValue);}else if(e.key==='Tab'&&scannerValue.trim()){handleScan(scannerValue);}}}/><button type="button" className="evora-btn" onClick={()=>{if(scannerValue.trim())handleScan(scannerValue);focusScanner();}}><ScanLine/> Barkod okut</button></div><div className={`ev36-scan-status ${scanStatus?'is-'+scanStatus.type:''}`} role="status" title={scannerPreview}>{scanStatus?.text||'Barkodlar otomatik olarak ilgili evrak alanına eklenir.'}</div></section>
+        <section className="ev36-scanner"><div className="ev36-scan-heading"><ScanLine size={23}/><strong>Barkod okuyucu</strong><span className="evora-status evora-status--ok">Hazır</span></div><div className="ev36-scan-input"><input ref={scanner} value={scannerValue} className="evora-field" placeholder="Barkodu buraya okutun" aria-label="Barkod okuyucu" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={e=>{const v=e.target.value;setScannerValue(v);clearTimeout(timer.current);timer.current=setTimeout(()=>{if(v.trim().length>=3)handleScan(v);},450);}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();handleScan(scannerValue);}else if(e.key==='Tab'&&scannerValue.trim()){handleScan(scannerValue);}}}/><button type="button" className="evora-btn" onClick={()=>{if(scannerValue.trim())handleScan(scannerValue);focusScanner();}}><ScanLine/> Barkod okut</button></div><div className={`ev36-scan-status ${scanStatus?'is-'+scanStatus.type:''}`} role="status" title={scannerPreview}>{scanStatus?.text||'Barkodlar otomatik olarak ilgili evrak alanına eklenir.'}</div></section>
         <div className="ev36-fields">
           <div className="ev36-date">{field('tarih','Tarih',CalendarDays,{type:'date'})}<button type="button" className="evora-btn" onClick={()=>update({...dataRef.current,tarih:today()})}>Bugün</button></div>
           {listField('kargoFirmasi','Kargo firması',Truck)}

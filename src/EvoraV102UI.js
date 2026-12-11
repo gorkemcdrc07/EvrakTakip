@@ -1,0 +1,27 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {ChevronDown,ChevronRight,Eye,Gift,LogOut,Palette,UserRound,Wallet, X} from 'lucide-react';
+import {V10Asset,V10Product} from './EvoraV10Art';
+import {AVATARS} from './EvoraAvatarModel.mjs';
+import {SHOP} from './EvoraShopModel.mjs';
+import './evora-v102.css';
+const money=n=>Number(n||0).toLocaleString('tr-TR');
+const featured=['neon','galaxy','neon_sentinel'];
+export function V102Showcase({level,onAppearance,prices={},onPreview}){
+ const newAvatars=AVATARS.filter(a=>['nova_x','night_fox','crystal_golem','neon_cat','shadow_wolf','emerald_dragon'].includes(a.id));
+ return <div className="ev102-showcase"><section className="ev102-featured"><div className="ev102-feature-heading"><div><small>EVORA / ÖZEL KOLEKSİYON</small><h3>Görünümünü bir üst seviyeye taşı</h3><p>Öne çıkan ödülleri Coin harcamadan incele.</p></div><Gift size={30}/></div><div className="ev102-feature-grid">{featured.map(id=>SHOP.find(i=>i.id===id)).filter(Boolean).map(i=><button type="button" key={i.id} style={{'--item-color':i.color}} onClick={()=>onPreview(i)}><div className="ev102-feature-art"><V10Asset id={i.type==='theme'?'theme-'+i.id:i.type==='premiumAvatar'?'avatar-'+i.id:'frame-'+i.id}/></div><div><small>{i.rarity}</small><strong>{i.name}</strong><span>{money(prices[i.id]??i.price)} EC</span></div><ChevronRight size={17}/></button>)}</div></section><section className="ev102-unlocks"><div className="ev102-section-heading"><div><small>ÜCRETSİZ SEVİYE HEDİYELERİ</small><h3>Yeni karakter koleksiyonu</h3><p>Seviye yükseldikçe açılır. Coin harcanmaz.</p></div><button type="button" onClick={onAppearance}>Görünüm atölyesi <ChevronRight size={15}/></button></div><div className="ev102-unlock-grid">{newAvatars.map(a=><button type="button" key={a.id} onClick={onAppearance} style={{'--item-color':a.color}}><V10Asset id={'avatar-'+a.id}/><strong>{a.name}</strong><small>{level>=a.level?'Açık':`Seviye ${a.level}`}</small></button>)}</div></section></div>;
+}
+export function V102Preview({item,onClose}){
+ const dialog=useRef(null); const closeButton=useRef(null);
+ useEffect(()=>{const node=dialog.current;if(!node)return;node.showModal();closeButton.current?.focus();return()=>{if(node.open)node.close();};},[]);
+ if(!item)return null;
+ return createPortal(<dialog ref={dialog} className="ev102-preview-dialog" aria-label={item.name+' önizlemesi'} onCancel={e=>{e.preventDefault();onClose();}} onClick={e=>{if(e.target===dialog.current)onClose();}}><div className="ev102-preview-inner" style={{'--item-color':item.color}}><header><div><small>ÜCRETSİZ ÖNİZLEME · {item.rarity}</small><h2>{item.name}</h2></div><button ref={closeButton} type="button" aria-label="Önizlemeyi kapat" onClick={onClose}><X size={22}/></button></header><div className="ev53-art ev102-preview-art" data-premium-art={item.type} data-premium-bg={item.type==='background'?item.id:undefined}><V10Product item={item}/></div><p>Bu yalnızca görsel önizlemedir. Coin harcanmaz, profil görünümün değişmez.</p><button type="button" className="ev102-primary" onClick={onClose}>Mağazaya dön</button></div></dialog>,document.body);
+}
+export function V102PreviewButton({onClick}){return <button className="ev102-preview-button" type="button" onClick={onClick}><Eye size={15}/> Önizle</button>;}
+export function V102ProfileMenu({children,onSelect,onLogout}){
+ const [open,setOpen]=useState(false),[position,setPosition]=useState({top:0,right:8});const root=useRef(null),panel=useRef(null);
+ function toggle(){if(open){setOpen(false);return;}const r=root.current?.getBoundingClientRect();if(r)setPosition({top:r.bottom+9,right:Math.max(8,window.innerWidth-r.right)});setOpen(true);}
+ useEffect(()=>{if(!open)return;panel.current?.querySelector('button')?.focus();const outside=e=>{if(!root.current?.contains(e.target)&&!panel.current?.contains(e.target))setOpen(false);};const escape=e=>{if(e.key==='Escape'){setOpen(false);root.current?.querySelector('button')?.focus();}};const resize=()=>setOpen(false);document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);window.addEventListener('resize',resize);return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);window.removeEventListener('resize',resize);};},[open]);
+ const choose=tab=>{setOpen(false);onSelect(tab);};
+ return <div ref={root} className="evreward-profile-root ev102-profile-root" data-permission-scope="global">{React.cloneElement(children,{onClick:toggle,'aria-expanded':open},children.props.children,<span className="ev102-profile-chevron" aria-hidden="true"><ChevronDown size={14}/></span>)}{open&&createPortal(<div ref={panel} className="ev102-profile-menu" style={position} data-permission-scope="global" aria-label="Kişisel hesap menüsü"><small>EVORA HESABIM</small><button type="button" data-permission-ignore="true" onClick={()=>choose('overview')}><UserRound size={19}/> Profilim <ChevronRight size={15}/></button><button type="button" data-permission-ignore="true" onClick={()=>choose('appearance')}><Palette size={19}/> Görünüm atölyesi <ChevronRight size={15}/></button><button type="button" data-permission-ignore="true" onClick={()=>choose('performance')}><Wallet size={19}/> Coin ve işlem geçmişi <ChevronRight size={15}/></button>{onLogout&&<button type="button" data-permission-ignore="true" className="ev102-logout" onClick={()=>{setOpen(false);onLogout();}}><LogOut size={19}/> Çıkış yap</button>}</div>,document.body)}</div>;
+}

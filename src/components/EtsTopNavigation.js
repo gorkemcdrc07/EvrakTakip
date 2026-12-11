@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import useTabStore from "../stores/tabStore";
 import { screenRegistry } from "../screenRegistry";
 import { usePermissions } from "../permissions/PermissionContext";
-import { LayoutDashboard, FilePlus2, Files, MapPinned, FolderKanban, ChartNoAxesCombined, Truck, ClipboardCheck, FileSpreadsheet, ImageDown, FileArchive, ReceiptText, ChevronDown, Sparkles, ShieldCheck, UserCog, History, CalendarCheck2, Menu, X } from "lucide-react";
+import { LayoutDashboard, FilePlus2, Files, MapPinned, FolderKanban, ChartNoAxesCombined, Truck, ClipboardCheck, FileSpreadsheet, ImageDown, FileArchive, ReceiptText, ChevronDown, Sparkles, ShieldCheck, UserCog, History, CalendarCheck2, Menu, X } from "../EvoraV91Art";
 
 const groups = [
     { label: "Genel Bakış", items: [["/anasayfa", "Genel Bakış", LayoutDashboard]] },

@@ -8,3 +8,71 @@
 .ev36-fields{padding:14px 24px;display:flex;flex-direction:column;gap:11px}.ev36-label{display:grid;grid-template-columns:218px minmax(0,1fr);align-items:center;gap:16px;font-size:16px;font-weight:600}.ev36-field-name{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.ev36-field-name svg{color:var(--ev-blue);flex:none}.ev36-field-name i{color:var(--ev-blue);font-style:normal}.ev36-field-name small{font-size:13px;color:var(--ev-muted);font-weight:500;margin-left:28px;flex-basis:100%}.ev36-field-control{min-width:0;display:block}.ev36 .evora-field,.ev36-extra-dialog .evora-field{font-size:17px;font-weight:500;min-height:46px;height:46px;border-color:color-mix(in srgb,var(--ev-line) 65%,var(--ev-muted));padding:9px 13px;border-radius:7px}.ev36 .evora-field:focus,.ev36-extra-dialog .evora-field:focus{border-color:var(--ev-blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--ev-blue) 18%,transparent)}.ev36 .evora-btn,.ev36-extra-dialog .evora-btn{font-size:16px;min-height:46px;padding:10px 18px}.ev36 .evora-btn svg,.ev36-extra-dialog .evora-btn svg{width:19px;height:19px}.ev36-date{display:flex;align-items:center;gap:10px}.ev36-date>.ev36-label{flex:1}.ev36-date input{max-width:none}.ev36 .ev36-numbers{height:70px;min-height:70px;resize:vertical;line-height:1.45}.ev36-number-row{align-items:start}.ev36-number-row .ev36-field-name{padding-top:7px}.ev36-count>span{display:block;margin:5px 0 0 234px;font-size:13px;color:var(--ev-muted)}.ev36-count .evora-field{max-width:180px;font-size:21px;font-weight:700;color:var(--ev-text);font-variant-numeric:tabular-nums}
 .ev36-save{display:flex;gap:12px;align-items:center;justify-content:flex-end;padding:15px 24px;border-top:1px solid var(--ev-line);background:var(--ev-surface);position:sticky;bottom:0;z-index:2}.ev36-save .evora-btn--primary{min-width:210px;min-height:50px;font-size:18px}.ev36-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;color:var(--ev-muted);font-size:13px}.ev36-refresh{display:inline-flex;align-items:center;gap:7px;background:none;border:0;color:var(--ev-muted);padding:7px;cursor:pointer;font:inherit}.ev36-refresh:hover{color:var(--ev-text)}.ev36-refresh:disabled{opacity:.5}.ev36-extra-dialog .evora-confirm-body h2{font-size:25px}.ev36-extra-dialog .evora-confirm-body p{font-size:16px}.ev36-extra-total{display:flex;justify-content:space-between;align-items:center;gap:12px;border-block:1px solid var(--ev-line);padding:12px 0;margin:16px 0;font-size:16px}.ev36-extra-total strong{font-size:27px;font-weight:750}.ev36-extra-choices{display:flex;flex-wrap:wrap;gap:10px}.ev36-extra-choices>button{flex:1}.ev36-extra-dialog .evora-label{font-size:16px;margin-top:12px}
 @media(max-width:700px){.ev36{padding:16px}.ev36-head h1{font-size:25px}.ev36-head{align-items:flex-start}.ev36-head p{font-size:14px}.ev36-head .evora-btn{font-size:14px;padding:8px}.ev36-label{grid-template-columns:1fr;gap:5px}.ev36-field-name small{flex-basis:auto;margin-left:auto}.ev36-fields,.ev36-scanner,.ev36-save{padding:14px}.ev36-fields{gap:14px}.ev36-date{align-items:flex-end}.ev36-count>span{margin-left:0}.ev36-save .evora-btn--primary{min-width:0;flex:1}.ev36-scan-input .evora-btn{font-size:14px;padding:8px}.ev36-scan-heading .evora-status{font-size:12px}.ev36-foot{flex-wrap:wrap}.ev36-number-row .ev36-field-name{padding-top:0}}
+
+/* EVORA-CARGO-MODAL-V103 START */
+/* Scoped native modal: no timer, no changes to the save flow. */
+dialog.ev36-extra-dialog {
+  --ev103-bg: #ffffff;
+  --ev103-fg: #14263b;
+  --ev103-muted: #566d85;
+  --ev103-line: #d8e3ef;
+  --ev103-soft: #eef5fc;
+  --ev103-accent: #1768ad;
+  --ev103-focus: #247fc3;
+  box-sizing: border-box;
+  position: fixed !important;
+  inset: 0 !important;
+  margin: auto !important;
+  width: min(510px, calc(100% - 32px)) !important;
+  max-width: calc(100% - 32px) !important;
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  padding: 0 !important;
+  background: var(--ev103-bg) !important;
+  color: var(--ev103-fg) !important;
+  border: 1px solid var(--ev103-line) !important;
+  border-radius: 22px !important;
+  box-shadow: 0 30px 90px #02081766, 0 0 0 5px #739ac50d;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-family: inherit;
+  text-align: left;
+  color-scheme: light;
+}
+html.dark dialog.ev36-extra-dialog {
+  --ev103-bg: #142235;
+  --ev103-fg: #edf5ff;
+  --ev103-muted: #a9bdd4;
+  --ev103-line: #304760;
+  --ev103-soft: #1b3047;
+  --ev103-accent: #267cc7;
+  --ev103-focus: #66c9ff;
+  color-scheme: dark;
+}
+dialog.ev36-extra-dialog[open] { display: block !important; animation: ev103-dialog-in .22s ease-out; }
+dialog.ev36-extra-dialog:not([open]) { display: none !important; }
+dialog.ev36-extra-dialog::backdrop { background: rgba(3,10,22,.64); backdrop-filter: blur(4px); }
+dialog.ev36-extra-dialog *, dialog.ev36-extra-dialog *::before, dialog.ev36-extra-dialog *::after { box-sizing: border-box; }
+dialog.ev36-extra-dialog .evora-confirm-body { position: relative; padding: 26px 26px 20px !important; background: transparent !important; }
+dialog.ev36-extra-dialog .evora-confirm-icon { display: grid; place-items: center; width: 55px; height: 55px; border-radius: 16px; margin: 0 0 17px; color: #fff; background: linear-gradient(145deg,#3098dd,#215b9b); border: 1px solid #78caff80; box-shadow: 0 6px 20px #1b80ce33; }
+dialog.ev36-extra-dialog .evora-confirm-close { position: absolute; top: 20px; right: 20px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--ev103-line); border-radius: 11px; color: var(--ev103-muted); background: var(--ev103-soft); cursor: pointer; }
+dialog.ev36-extra-dialog .evora-confirm-body h2 { margin: 0 0 8px !important; font-size: 24px !important; line-height: 1.3; font-weight: 750; letter-spacing: -.025em; color: var(--ev103-fg); }
+dialog.ev36-extra-dialog .evora-confirm-body p { margin: 0 !important; color: var(--ev103-muted); font-size: 15px !important; line-height: 1.55; }
+dialog.ev36-extra-dialog .ev36-extra-total { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 20px 0 !important; padding: 15px 17px !important; background: var(--ev103-soft); border: 1px solid var(--ev103-line) !important; border-radius: 13px; color: var(--ev103-muted); font-size: 14px; font-weight: 650; }
+dialog.ev36-extra-dialog .ev36-extra-total strong { color: var(--ev103-fg); font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+dialog.ev36-extra-dialog .ev36-extra-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+dialog.ev36-extra-dialog .evora-btn { display: inline-flex !important; align-items: center; justify-content: center; gap: 9px; min-width: 0; min-height: 47px; padding: 11px 12px !important; border: 1px solid var(--ev103-line) !important; border-radius: 11px !important; background: var(--ev103-soft) !important; color: var(--ev103-fg) !important; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; transition: filter .15s ease, transform .15s ease; }
+dialog.ev36-extra-dialog .evora-btn--primary { color: #fff !important; background: linear-gradient(135deg,#2686d2,#185a9f) !important; border-color: #3188cc !important; box-shadow: 0 5px 14px #1866aa26; }
+dialog.ev36-extra-dialog .evora-btn svg { width: 18px; height: 18px; flex: none; }
+dialog.ev36-extra-dialog button:not(:disabled):hover { filter: brightness(1.12); }
+dialog.ev36-extra-dialog button:not(:disabled):active { transform: scale(.98); }
+dialog.ev36-extra-dialog button:disabled { opacity: .45; cursor: not-allowed; }
+dialog.ev36-extra-dialog .evora-label { display: grid; gap: 9px; color: var(--ev103-fg); font-size: 14px; font-weight: 650; }
+dialog.ev36-extra-dialog .evora-field { width: 100%; min-height: 48px; background: var(--ev103-bg) !important; color: var(--ev103-fg) !important; border: 1px solid var(--ev103-line) !important; border-radius: 10px; font-size: 20px; font-variant-numeric: tabular-nums; }
+dialog.ev36-extra-dialog :is(button,input):focus-visible { outline: 2px solid var(--ev103-focus); outline-offset: 3px; }
+dialog.ev36-extra-dialog .evora-confirm-actions { display: flex; align-items: center; justify-content: flex-end; padding: 12px 26px 17px !important; background: var(--ev103-bg) !important; border-top: 1px solid var(--ev103-line); }
+dialog.ev36-extra-dialog .evora-confirm-actions .evora-btn { min-height: 38px; padding: 7px 16px !important; font-size: 13px; background: transparent !important; color: var(--ev103-muted) !important; }
+@keyframes ev103-dialog-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@media (max-width: 480px) { dialog.ev36-extra-dialog .evora-confirm-body { padding: 20px !important; } dialog.ev36-extra-dialog .ev36-extra-choices { grid-template-columns: 1fr; } dialog.ev36-extra-dialog .evora-confirm-actions { padding: 12px 20px !important; } }
+@media (prefers-reduced-motion: reduce) { dialog.ev36-extra-dialog[open] { animation: none; } dialog.ev36-extra-dialog button { transition: none; } }
+/* EVORA-CARGO-MODAL-V103 END */

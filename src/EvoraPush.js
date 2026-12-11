@@ -1,5 +1,5 @@
 import React,{useState,useEffect,useRef,useCallback} from 'react';
-import {Bell,CheckCircle2} from 'lucide-react';
+import {Bell,CheckCircle2} from './EvoraV91Art';
 import {createPortal} from 'react-dom';
 import './evora-push-v77.css';
 import {evoraToast} from './EvoraFeedback';
@@ -12,12 +12,12 @@ const changed='evora:push-device-changed';
 function support(){return !!(key&&window.isSecureContext&&'PushManager' in window&&'Notification' in window&&navigator.serviceWorker);}
 function permissionHint(){if(!key)return 'Bildirim public key eksik. Yöneticinize bildirin.';if(!support())return 'Bu tarayıcı veya bağlantı Web Push desteklemiyor. HTTPS üzerinden güncel Edge ya da Chrome kullanın.';if(Notification.permission==='denied')return 'Bildirim izni engellenmiş. Adres çubuğundaki site izinlerinden Bildirimler seçeneğini açıp tekrar deneyin.';return '';}
 async function activateWorker(reg){if(reg.active)return;const w=reg.installing||reg.waiting;if(!w)throw Error('Service Worker etkin değil. Sayfayı yenileyin.');await new Promise((resolve,reject)=>{let timer;const finish=(err)=>{clearTimeout(timer);w.removeEventListener('statechange',check);err?reject(err):resolve();};const check=()=>{if(w.state==='activated')finish();else if(w.state==='redundant')finish(Error('Service Worker etkinleşmedi.'));};timer=setTimeout(()=>finish(Error('Service Worker zaman aşımı.')),15000);w.addEventListener('statechange',check);check();});}
-export default function EvoraPush({client,verify,onboarding=false,username=''}){
- const [detail,setDetail]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState(''),[active,setActive]=useState(false),[checked,setChecked]=useState(false),[dismissed,setDismissed]=useState(false),[manualOpen,setManualOpen]=useState(false);
+export default function EvoraPush({client,verify,onboarding=false}){
+ const [detail,setDetail]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState(''),[active,setActive]=useState(false),[checked,setChecked]=useState(false),[manualOpen,setManualOpen]=useState(false);
  const live=useRef(false),lock=useRef(false),verifyRef=useRef(verify);verifyRef.current=verify;
  const refresh=useCallback(async()=>{try{const uid=await verifyRef.current(client);let row=null;if(navigator.serviceWorker){const reg=await registration(),sub=await reg?.pushManager.getSubscription();if(sub){const r=await client.from(TABLE).select('endpoint,details').eq('endpoint',sub.endpoint).eq('user_id',uid).maybeSingle();if(r.error)throw r.error;row=r.data;}}if(live.current){setActive(!!row&&support()&&Notification.permission==='granted');if(row)setDetail(!!row.details);setChecked(true);setStatus('');}}catch{if(live.current){setStatus('Cihaz durumu doğrulanamadı. Durumu yenileyin veya tekrar etkinleştirmeyi deneyin.');setActive(false);setChecked(false);}}},[client]);
  useEffect(()=>{live.current=true;void refresh();const focus=()=>{if(!lock.current)void refresh();};window.addEventListener(changed,focus);window.addEventListener('focus',focus);return()=>{live.current=false;window.removeEventListener(changed,focus);window.removeEventListener('focus',focus);};},[refresh]);
- const close=()=>{setManualOpen(false);setDismissed(true);try{sessionStorage.setItem('evora-push-later:'+username,'1');}catch{}};
+ const close=()=>setManualOpen(false);
  async function change(enable,repair=false){if(lock.current)return;lock.current=true;setBusy(true);setStatus('');try{
   if(enable){const hint=permissionHint();if(hint)throw Error(hint);const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();if(permission!=='granted')throw Error(permissionHint()||'Tarayıcı bildirim izni verilmedi.');}
   const uid=await verifyRef.current(client);let reg=await registration();if(enable){if(!reg)reg=await navigator.serviceWorker.register('/evora-push-sw.js',{scope});await activateWorker(reg);let sub=await reg.pushManager.getSubscription();
@@ -47,8 +47,7 @@ export default function EvoraPush({client,verify,onboarding=false,username=''}){
  }catch(e){if(live.current)setStatus(e.message);evoraToast('error',e.message,'EVORA Push');}finally{lock.current=false;if(live.current)setBusy(false);}}
  const hint=permissionHint();
  if(onboarding){
-  let skipped=false;try{skipped=sessionStorage.getItem('evora-push-later:'+username)==='1';}catch{}
-  const show=manualOpen||(!active&&checked&&!dismissed&&!skipped);
+  const show=manualOpen;
   return <>
    <button type="button" className="evora-push-toggle" data-active={active} data-permission-ignore="true" aria-expanded={show} aria-label={active?'Windows bildirimleri aktif; cihaz ayarlarını aç':'Windows bildirimlerini aç'} title={active?'Windows bildirimleri aktif':'Windows bildirimlerini etkinleştir'} onClick={()=>{if(show){if(!busy)close();}else{setManualOpen(true);if(!busy)void refresh();}}}>
     {active?<CheckCircle2 size={17}/>:<Bell size={17}/>}<span>{active?'Bildirimler aktif':'Bildirimleri aç'}</span>

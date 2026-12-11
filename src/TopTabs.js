@@ -5,7 +5,7 @@ import EtsTopNavigation from "./components/EtsTopNavigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
-import { X, Moon, Sun, LogOut, LayoutDashboard, FilePlus2, Files, MapPinned, FolderKanban, ChartNoAxesCombined, Truck, FileSpreadsheet, ImageDown, FileArchive, ReceiptText, LifeBuoy, Command, Search, ChevronLeft, ChevronRight, Layers3, BellRing, ShieldCheck, UserCog } from "lucide-react";
+import { X, Moon, Sun, LogOut, LayoutDashboard, FilePlus2, Files, MapPinned, FolderKanban, ChartNoAxesCombined, Truck, FileSpreadsheet, ImageDown, FileArchive, ReceiptText, LifeBuoy, Command, Search, ChevronLeft, ChevronRight, Layers3, BellRing, ShieldCheck, UserCog } from "./EvoraV91Art";
 import useDarkMode from "./hooks/useDarkMode";
 import useTabStore from "./stores/tabStore";
 import TicketCenter from "./components/TicketCenter";
@@ -232,7 +232,7 @@ export default function TopTabs({pushControl=null}) {
                 </motion.button>
 
                 <motion.button whileTap={{ scale: .9 }} onClick={() => setDarkMode(!darkMode)} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-slate-400 hover:bg-white/[0.07] hover:text-cyan-300" title="Temayı değiştir">{darkMode ? <Sun size={18} /> : <Moon size={18} />}</motion.button>
-                <RewardProfile name={name}/>
+                <RewardProfile name={name} onLogout={logout}/>
                 <motion.button whileTap={{ scale: .9 }} onClick={logout} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-red-500/10 hover:text-red-300" title="Çıkış"><LogOut size={18} /></motion.button>
                 </div>
             </div>
