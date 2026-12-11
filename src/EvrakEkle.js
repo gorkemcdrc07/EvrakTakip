@@ -162,7 +162,7 @@ export default function EvrakEkle({ tabId }) {
         try {
             let earned=null;
             const projects=form.projeler.map(p=>({projeid:parseInt(p.projeid,10),sefersayisi:parseInt(p.sefersayisi,10)}));
-            if(documentCoin||pendingCoinRequest.current){
+            if(documentCoin||pendingCoinRequest.current||['admin','yaren','ozge','rabia'].includes((localStorage.getItem('username')||'').trim().toLocaleLowerCase('tr-TR'))){
                 if(!documentCoin)throw Error('Önce güvenli hesabını tekrar doğrula; önceki kayıt isteği bekliyor.');
                 const payload={tarih:form.tarih,lokasyonid:parseInt(form.lokasyonid,10),projeler:projects,seferler:form.seferler.filter(s=>String(s.seferno).trim()||s.aciklama).map(s=>({seferno:s.seferno,aciklama:s.aciklama}))};
                 pendingCoinRequest.current=nextCargoRequest(pendingCoinRequest.current,payload);
