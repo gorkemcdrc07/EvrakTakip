@@ -1,3 +1,4 @@
+import './evora-confirm-fix.css';
 import React, { useEffect, useRef, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, X } from 'lucide-react';

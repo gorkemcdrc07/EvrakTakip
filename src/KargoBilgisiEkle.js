@@ -1,3 +1,5 @@
+import {Copy as CargoCopyIcon, ClipboardPaste as CargoPasteIcon, Trash2 as CargoTrashIcon} from 'lucide-react';
+import './evora-cargo-buttons.css';
 import EvoraSerialScanner from './EvoraSerialScanner';
 import {parseBarcode,structured,incompleteStructured} from './EvoraBarcodeModel.mjs';
 import React, { useState, useEffect, useRef } from 'react';
@@ -22,6 +24,26 @@ const split = value => String(value || '').split('-').map(x=>x.trim()).filter(Bo
 const count = (a,b) => split(a).length + split(b).length;
 const validCount = n => String(n).trim()!=='' && Number.isSafeInteger(Number(n)) && Number(n)>=0;
 
+// EVORA_CARGO_CLIPBOARD_V105
+const cargoDraftKey = () => 'evora:cargo-draft:v105:'+String(localStorage.getItem('username')||'').trim().toLowerCase();
+const readCargoCopy = raw => {
+    const p=typeof raw==='string'?JSON.parse(raw):raw;
+    if(!p||p.format!=='EVORA_CARGO_V1'||!p.data)throw Error('Gecersiz EVORA kargo kopyasi.');
+    const out=empty();
+    for(const key of Object.keys(out)){
+        if(key==='evrakAdedi'){
+            if(!validCount(p.data[key]))throw Error('Gecersiz evrak adedi.');
+            out[key]=Number(p.data[key]);
+        }else{
+            if(typeof p.data[key]!=='string')throw Error('Eksik kargo alani: '+key);
+            out[key]=p.data[key];
+        }
+    }
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(out.tarih)||!Number.isFinite(Date.parse(out.tarih)))throw Error('Gecersiz tarih.');
+    return out;
+};
+const encodeCargo = data => JSON.stringify({format:'EVORA_CARGO_V1',data});
+const restoreCargoDraft = () => {try{const raw=sessionStorage.getItem(cargoDraftKey());return raw?readCargoCopy(raw):empty();}catch{return empty();}};
 function ExtraDialog({base,onCancel,onSave}) {
     const ref=useRef(null);
     const extraInput=useRef(null);
@@ -45,7 +67,7 @@ export default function KargoBilgisiEkle({tabId}) {
     const {canUseAction}=usePermissions();
     const {coinPilot,saveCoinCargo}=useRewards();
     const pendingCoinRequest=useRef(null);
-    const [formData,setFormData]=useState(empty);
+    const [formData,setFormData]=useState(restoreCargoDraft);
     const dataRef=useRef(formData);
     const [scannerValue,setScannerValue]=useState('');
     const [scannerPreview,setScannerPreview]=useState('');
@@ -62,7 +84,24 @@ export default function KargoBilgisiEkle({tabId}) {
     const timer=useRef(null);
     const celebrateTimer=useRef(null);
     const mounted=useRef(true);
-    const update=next=>{dataRef.current=next;setFormData(next);};
+    const update=next=>{dataRef.current=next;setFormData(next);try{sessionStorage.setItem(cargoDraftKey(),encodeCargo(next));}catch{}};
+    const copyCargo=async()=>{
+        const raw=encodeCargo(dataRef.current);
+        try{await navigator.clipboard.writeText(raw);evoraToast('success','Tum kargo alanlari panoya kopyalandi.','Kargo kopyalandi');}
+        catch{window.prompt('Kargo kopyasini Ctrl+C ile kopyalayin:',raw);}
+    };
+    const pasteCargo=async()=>{
+        if(busy.current||pendingCoinRequest.current||scanBuffer.current.trim()){evoraToast('warning','Bekleyen tarama veya kayit islemini once tamamlayin.');return;}
+        try{
+            let raw;try{raw=await navigator.clipboard.readText();}catch{raw=window.prompt('EVORA kargo kopyasini yapistirin:');}
+            if(!raw)return;
+            const next=readCargoCopy(raw);
+            if(busy.current||pendingCoinRequest.current||scanBuffer.current.trim()||!active)return;
+            const current=dataRef.current;
+            if(Object.keys(current).some(k=>k!=='tarih'&&String(current[k]||'').trim())&&!window.confirm('Mevcut form kopyalanan kargo ile degistirilsin mi?'))return;
+            update(next);setScanStatus(null);setScannerPreview('');evoraToast('success','Kargo alanlari geri yuklendi.','Kargo yapistirildi');
+        }catch(e){evoraToast('error',e.message||'Kargo kopyasi okunamadi.');}
+    };
     const focusScanner=()=>{if(active&&!busy.current&&!document.querySelector('dialog[open]'))scanner.current?.focus({preventScroll:true});};
     // EVORA_CONTINUOUS_SCAN_V1
     const scanBuffer=useRef('');
@@ -138,7 +177,7 @@ export default function KargoBilgisiEkle({tabId}) {
     const handleChange=e=>{const {name,value}=e.target;const next={...dataRef.current,[name]:value};if(name==='irsaliyeNo'||name==='odakEvrakNo')next.evrakAdedi=count(next.irsaliyeNo,next.odakEvrakNo);update(next);};
     const ready=['tarih','kargoFirmasi','gonderiNumarasi','gonderenFirma','irsaliyeAdi'].filter(k=>String(formData[k]).trim()).length;
     const allowed=()=>canUseAction('/kargo-bilgisi-ekle','save');
-    const reset=()=>{pendingCoinRequest.current=null;clearTimeout(timer.current);scanBuffer.current='';update(empty());setScannerValue('');setScannerPreview('');setScanStatus(null);setQuestion(false);setConfirm(false);};
+    const reset=()=>{pendingCoinRequest.current=null;clearTimeout(timer.current);scanBuffer.current='';update(empty());try{sessionStorage.removeItem(cargoDraftKey());}catch{}setScannerValue('');setScannerPreview('');setScanStatus(null);setQuestion(false);setConfirm(false);};
     const submit=e=>{e.preventDefault();if(scanBuffer.current.trim()){handleScan(scanBuffer.current);return;}if(/[{}]/.test(dataRef.current.irsaliyeNo+" "+dataRef.current.odakEvrakNo)){evoraToast("warning","Incomplete barcode. Clear and rescan.");return;}if(busy.current||celebration||loading)return;if(!allowed()){evoraToast('warning','Kargo kaydetme yetkiniz yok.');return;}if(ready!==5||!validCount(formData.evrakAdedi)){evoraToast('warning','Zorunlu alanları ve evrak adedini kontrol edin.');return;}clearTimeout(timer.current);setQuestion(true);};
     const save=async extra=>{
         if(busy.current)return;
@@ -170,7 +209,7 @@ export default function KargoBilgisiEkle({tabId}) {
       <header className="ev36-head"><div><h1>Kargo Bilgisi Ekle</h1>{coinPilot&&<span className="evora-status evora-status--ok">Doğrulanmış kayıt · +5 EC (günlük sınır 500 EC)</span>}<p>Bilgileri sırayla doldurun ve kaydedin.</p></div><button type="button" className="evora-btn" onClick={()=>navigate('/app/anasayfa')}><ArrowLeft/> Ana sayfa</button></header>
       {loadError&&<div className="evora-callout">{loadError}<button type="button" className="evora-btn" onClick={loadLists}>Tekrar dene</button></div>}
       <form onSubmit={submit} className="ev36-form"><fieldset disabled={saving||!!celebration||loading}>
-        <section className="ev36-scanner"><div className="ev36-scan-heading"><ScanLine size={23}/><strong>Barkod okuyucu</strong><span className="evora-status evora-status--ok">Hazır</span></div><div className="ev36-scan-input"><input ref={scanner} value={scannerValue} className="evora-field" placeholder="Barkodu buraya okutun" aria-label="Barkod okuyucu" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={scanChange} onKeyDown={scanKey} onPaste={e=>{e.preventDefault();handleScan(e.clipboardData.getData("text"));}}/><button type="button" className="evora-btn" onClick={()=>{if(scanBuffer.current.trim())handleScan(scanBuffer.current);scanFocus();}}><ScanLine/> Barkod okut</button></div><div className={`ev36-scan-status ${scanStatus?'is-'+scanStatus.type:''}`} role="status" title={scannerPreview}>{scanStatus?.text||'Barkodlar otomatik olarak ilgili evrak alanına eklenir.'}</div></section>
+        <section className="ev36-scanner"><div className="ev36-scan-heading"><ScanLine size={23}/><strong>Barkod okuyucu</strong><span className="evora-status evora-status--ok">Hazır</span></div><div className="ev36-scan-input"><input ref={scanner} value={scannerValue} className="evora-field" placeholder="Barkodu buraya okutun" aria-label="Barkod okuyucu" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={scanChange} onKeyDown={scanKey} onPaste={e=>{e.preventDefault();handleScan(e.clipboardData.getData("text"));}}/><button type="button" className="evora-btn" onClick={()=>{if(scanBuffer.current.trim())handleScan(scanBuffer.current);scanFocus();}}><span className="ev-cargo-icon"><ScanLine size={18}/></span>Tara</button></div><div className={`ev36-scan-status ${scanStatus?'is-'+scanStatus.type:''}`} role="status" title={scannerPreview}>{scanStatus?.text||'Barkodlar otomatik olarak ilgili evrak alanına eklenir.'}</div></section>
         <EvoraSerialScanner enabled={active&&!loading&&!saving&&!question&&!confirm&&!celebration&&window.location.pathname==='/app/kargo-bilgisi-ekle'} onScan={raw=>handleScan(raw,false)}/>
         <div className="ev36-fields">
           <div className="ev36-date">{field('tarih','Tarih',CalendarDays,{type:'date'})}<button type="button" className="evora-btn" onClick={()=>update({...dataRef.current,tarih:today()})}>Bugün</button></div>
@@ -182,7 +221,7 @@ export default function KargoBilgisiEkle({tabId}) {
           {numbers('odakEvrakNo','Odak evrak no',ScanLine,'SFR numaraları (isteğe bağlı)')}
           <div className="ev36-count">{field('evrakAdedi','Evrak adedi',FileText,{type:'number',min:0,step:1,inputMode:'numeric'})}<span>Otomatik hesaplanır, istenirse değiştirilebilir.</span></div>
         </div>
-      </fieldset><div className="ev36-save"><button type="button" className="evora-btn" disabled={saving||!!celebration||loading} onClick={()=>{if(pendingCoinRequest.current){evoraToast('warning','Önce bekleyen güvenli kaydı aynı bilgilerle tekrar doğrulayın.');return;}setConfirm(true);}}><RotateCcw/> Temizle</button><button type="submit" data-permission-action="save" className="evora-btn evora-btn--primary" disabled={saving||loading||!!celebration}><Save/> Kaydet</button></div></form>
+      </fieldset><div className="ev36-save"><button type="button" className="evora-btn ev-cargo-action ev-cargo-copy" disabled={saving||loading||!!celebration} onClick={copyCargo} title="Kargoyu kopyala"><span className="ev-cargo-icon"><CargoCopyIcon size={18}/></span>Kopyala</button><button type="button" className="evora-btn ev-cargo-action ev-cargo-paste" disabled={saving||loading||!!celebration} onClick={pasteCargo} title="Kargoyu yapıştır"><span className="ev-cargo-icon"><CargoPasteIcon size={18}/></span>Yapıştır</button><button type="button" className="evora-btn" disabled={saving||!!celebration||loading} onClick={()=>{if(pendingCoinRequest.current){evoraToast('warning','Önce bekleyen güvenli kaydı aynı bilgilerle tekrar doğrulayın.');return;}setConfirm(true);}}><span className="ev-cargo-icon"><CargoTrashIcon size={18}/></span>Temizle</button><button type="submit" data-permission-action="save" className="evora-btn evora-btn--primary" disabled={saving||loading||!!celebration}><span className="ev-cargo-icon"><Save size={19}/></span>Kargoyu kaydet</button></div></form>
       <div className="ev36-foot"><span>* Zorunlu alan</span><button type="button" className="ev36-refresh" disabled={loading||saving} onClick={loadLists}><RotateCcw size={15}/> Firma listelerini yenile</button></div>
       {active&&confirm&&<EvoraConfirm title="Form temizlensin mi?" message="Kaydedilmemiş gönderi ve evrak bilgileri silinecek." danger confirmLabel="Formu temizle" onCancel={()=>setConfirm(false)} onConfirm={()=>{reset();evoraToast('success','Form yeni kayıt için hazır.');}}/>}
       {active&&question&&<ExtraDialog base={Number(formData.evrakAdedi)} onCancel={()=>setQuestion(false)} onSave={save}/>}

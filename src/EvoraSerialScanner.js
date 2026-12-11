@@ -1,3 +1,4 @@
+import {Usb as CargoUsbIcon, Unplug as CargoUnplugIcon, LoaderCircle as CargoWaitIcon} from 'lucide-react';
 import React,{useEffect,useRef,useState} from 'react';
 import {takeFrames} from './EvoraSerialFrames.mjs';
 import {evoraToast} from './EvoraFeedback';
@@ -33,7 +34,7 @@ export default function EvoraSerialScanner({enabled,onScan}){
  };
  const disconnect=()=>{const s=current.current;if(!s)return;s.stop=true;clearTimeout(s.timer);setStatus('closing');if(s.reader)s.reader.cancel().catch(()=>{});};
  return <div className="evora-serial-control" style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginTop:10}}>
-  <button type="button" className="evora-btn" disabled={!supported||status==='connecting'||status==='closing'||(!enabled&&status!=='connected')} onClick={status==='connected'?disconnect:connect}>{status==='connected'?'USB baglantisini kes':status==='connecting'?'Baglaniyor...':status==='closing'?'Kapatiliyor...':'USB okuyucuyu bagla'}</button>
+  <button type="button" className={"evora-btn ev-cargo-usb"+(status==='connected'?' is-connected':'')} disabled={!supported||status==='connecting'||status==='closing'||(!enabled&&status!=='connected')} onClick={status==='connected'?disconnect:connect}><span className="ev-cargo-icon">{status==='connected'?<CargoUnplugIcon size={18}/>:status==='connecting'||status==='closing'?<CargoWaitIcon size={18}/>:<CargoUsbIcon size={18}/>}</span>{status==='connected'?'USB bağlantısını kes':status==='connecting'?'Bağlanıyor…':status==='closing'?'Kapatılıyor…':'USB okuyucuyu bağla'}</button>
   <span className={'evora-status'+(status==='connected'&&enabled?' evora-status--ok':'')} role="status">{!supported?'Edge veya Chrome (HTTPS / localhost) gerekli':status==='connected'?(enabled?'USB bagli - taramaya hazir':'USB bagli - tarama duraklatildi'):'USB seri baglanti (9600 baud)'}</span>
   <span role="status" style={{fontSize:12,color:'var(--ev-muted)'}}>{detail}{received>0?` | ${received} bayt`:''}</span>
  </div>;
