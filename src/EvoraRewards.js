@@ -152,6 +152,27 @@ function RewardGlyph({kind='xp',className=''}){
 }
 function LevelRing({s}){return <div className="ev54-level-ring" style={{'--ring':`${s?.progress??0}%`}}><div><small>SEVİYE</small><strong>{s?.level??'—'}</strong></div></div>}
 function CareerMetric({label,value,detail,kind}){return <section className={'ev54-metric ev54-metric-'+kind}><RewardGlyph kind={kind}/><div><small>{label}</small><strong key={String(value)}>{value}</strong><p>{detail}</p></div></section>}
+function CoinHistory({start,day}){
+ const {historyConnection:cloud,cloudWallet}=useRewards();
+ const [result,setResult]=useState(null);
+ const [revision,setRevision]=useState(0);
+ useEffect(()=>{
+  if(!cloud)return;
+  let active=true;
+  setResult(null);
+  (async()=>{
+   try{
+    const uid=await cloud.verify(cloud.client);
+    const r=await cloud.client.from('evora_coin_credits_v55').select('reference,amount,created_at').eq('user_id',uid).gte('created_at',startISO(start)).order('created_at',{ascending:false}).order('reference',{ascending:false}).limit(100);
+    if(r.error)throw r.error;
+    if(active)setResult({cloud,start,day,revision,wallet:cloudWallet,rows:r.data||[]});
+   }catch(e){if(active)setResult({cloud,start,day,revision,wallet:cloudWallet,error:true});}
+  })();
+  return()=>{active=false;};
+ },[cloud,cloudWallet,start,day,revision]);
+ const current=result?.cloud===cloud&&result?.start===start&&result?.day===day&&result?.revision===revision&&result?.wallet===cloudWallet?result:null;
+ return <section className="ev50-panel"><div className="ev50-row"><h3>Coin geçmişim</h3><button type="button" onClick={()=>setRevision(n=>n+1)}>Yenile</button></div><p>Seçili dönemde cüzdanına işlenen son 100 kredi. Yalnızca doğrulanmış kazanımlar gösterilir.</p>{!cloud?<p>Coin geçmişi için güvenli hesabınla giriş yap.</p>:!current?<p>Coin geçmişi yükleniyor…</p>:current.error?<p role="alert">Coin geçmişi alınamadı. Yeniden dene.</p>:!current.rows.length?<p>Bu dönemde cüzdana işlenen coin yok.</p>:<div className="ev50-tablewrap"><table><thead><tr><th>Tarih / Saat</th><th>Kaynak</th><th>Coin</th><th>Durum</th></tr></thead><tbody>{current.rows.map(r=><tr key={r.reference}><td>{new Date(r.created_at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'})}</td><td>{r.reference.startsWith('evrak-v69:')?'Evrak kaydı':r.reference.startsWith('cargo-v64:')?'Kargo kaydı':'Diğer kredi'}</td><td className="ev54-gold">+{fmt(r.amount)} EC</td><td className="ev50-positive">Cüzdana işlendi</td></tr>)}</tbody></table></div>}</section>;
+}
 function Dashboard({s}){
  const {access}=usePermissions(),role=access?.role||'user',[dailyGoal,weeklyGoal,monthlyGoal]=goalLimits(role,s.goalPlan);
  const {cloudWallet}=useRewards(),[period,setPeriod]=useState('week'),[page,setPage]=useState(0);
@@ -162,7 +183,7 @@ function Dashboard({s}){
  <div className="ev54-split"><section className="ev50-panel ev54-analysis"><div className="ev50-row"><div><small className="ev54-kicker">KİŞİSEL ANALİZ</small><h3>Çalışma ritmin</h3></div><div className="ev50-switch">{[['day','Bugün'],['week','Bu hafta'],['month','Bu ay']].map(([k,n])=><button key={k} className={period===k?'selected':''} onClick={()=>{setPeriod(k);setPage(0)}}>{n}</button>)}</div></div><div className="ev54-chart-summary"><strong>{fmt(summary.count)} <small>işlem</small></strong><span>{fmt(summary.created)} yeni kayıt</span><span>+{fmt(summary.created*10)} XP</span></div><ActivityChart s={s} period={period}/><p className="ev50-legend">● Tüm kayıtlı işlemler <span>● XP kazandıran yeni kayıtlar</span></p></section>
  <section className="ev50-panel ev54-goal"><div className="ev54-kicker">GÜNLÜK HEDEF</div><h3>Her adım bir başarı</h3><p className="ev63-goal-source">{goalSourceText(s.goalPlan)}</p><div className="ev54-goal-ring" style={{'--ring':`${goal}%`}}><div><Trophy size={24}/><strong>{s.today}<small> / {dailyGoal}</small></strong><span>{s.today>=dailyGoal?'Tamamlandı':'Yeni kayıt'}</span></div></div><p>{s.today>=dailyGoal?'Hedefini tamamladın. Emeğine sağlık!':`Hedefine ${dailyGoal-s.today} kayıt kaldı.`}</p><div className="ev60-goal-mini"><div><span>Haftalık hedef</span><b>{s.week.created} / {weeklyGoal}</b><Track value={Math.min(100,s.week.created/weeklyGoal*100)}/></div><div><span>Aylık hedef</span><b>{s.month.created} / {monthlyGoal}</b><Track value={Math.min(100,s.month.created/monthlyGoal*100)}/></div></div><div className="ev54-goal-foot"><span>En iyi gün <b>{s.best}</b></span><span>Bu ay <b>{fmt(s.month.created)}</b></span></div></section></div>
  <section className="ev50-panel ev54-badge-strip"><div><small className="ev54-kicker">KOLEKSİYON</small><h3>Kazandığın başarılar <span>{earned.length} / {badges(s,role).length}</span></h3></div><div>{badges(s,role).map(b=><span key={b.name} className={b.earned?'earned':''} title={b.name+' · '+b.detail}><i>{b.icon}</i><small>{b.name}</small>{!b.earned&&<Lock size={12}/>}</span>)}</div></section>
- <div className="ev54-split ev54-bottom"><section className="ev50-panel"><h3>İşlem geçmişim <span>{rows.length} işlem</span></h3><div className="ev50-tablewrap"><table><thead><tr><th>Tarih / Saat</th><th>İşlem</th><th>XP</th><th>Coin</th></tr></thead><tbody>{rows.slice(p*8,p*8+8).map(r=><tr key={r.id}><td>{new Date(r.at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'})}</td><td>{r.action}</td><td className={r.created?'ev50-positive':''}>{r.created?'+10':'—'}</td><td className="ev54-gold">{r.created?'Onay bekliyor':'—'}</td></tr>)}</tbody></table></div>{!rows.length&&<p>Seçili dönemde işlem kaydı yok.</p>}<div className="ev50-pager"><button disabled={p===0} onClick={()=>setPage(p-1)}>‹ Önceki</button><span>{p+1} / {pages}</span><button disabled={p>=pages-1} onClick={()=>setPage(p+1)}>Sonraki ›</button></div></section><section className="ev50-panel"><h3>Bu ay işlem dağılımı</h3>{s.breakdown.length?s.breakdown.map(([action,n])=><div className="ev50-breakdown" key={action}><span>{action}</span><Track value={100*n/Math.max(1,s.month.count)}/><b>{n}</b></div>):<p>Henüz kayıtlı işlem yok.</p>}</section></div></div>
+ <CoinHistory start={start} day={s.day}/><div className="ev54-split ev54-bottom"><section className="ev50-panel"><h3>İşlem geçmişim <span>{rows.length} işlem</span></h3><div className="ev50-tablewrap"><table><thead><tr><th>Tarih / Saat</th><th>İşlem</th><th>XP</th><th>Coin</th></tr></thead><tbody>{rows.slice(p*8,p*8+8).map(r=><tr key={r.id}><td>{new Date(r.at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'})}</td><td>{r.action}</td><td className={r.created?'ev50-positive':''}>{r.created?'+10':'—'}</td><td className="ev54-gold">{r.created?'Coin geçmişine bak':'—'}</td></tr>)}</tbody></table></div>{!rows.length&&<p>Seçili dönemde işlem kaydı yok.</p>}<div className="ev50-pager"><button disabled={p===0} onClick={()=>setPage(p-1)}>‹ Önceki</button><span>{p+1} / {pages}</span><button disabled={p>=pages-1} onClick={()=>setPage(p+1)}>Sonraki ›</button></div></section><section className="ev50-panel"><h3>Bu ay işlem dağılımı</h3>{s.breakdown.length?s.breakdown.map(([action,n])=><div className="ev50-breakdown" key={action}><span>{action}</span><Track value={100*n/Math.max(1,s.month.count)}/><b>{n}</b></div>):<p>Henüz kayıtlı işlem yok.</p>}</section></div></div>
 }
 // V5.7: isolated theme preview; applying a theme requires the existing entitlement.
 function ThemeStudio({s}){
