@@ -52,10 +52,9 @@ function TabbedAppContent() {
     return (
         <div className="ets-v1-shell flex h-screen flex-col overflow-hidden bg-[#f4f6f9] text-[#101827] dark:bg-[#0c111b] dark:text-gray-100">
             <PermissionActionGuard />
-            {careerAllowed && <EvoraPush key={username} client={unifiedClient} verify={c=>verifyUnified(c,username).then(v=>v.uid)} username={username} onboarding/>}
             {access.role==="admin" && <EvoraScreenBoundary><Suspense fallback={null}><EvrakTakipAssistant /></Suspense></EvoraScreenBoundary>}
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <TopTabs />
+            <TopTabs pushControl={careerAllowed ? <EvoraPush key={username} client={unifiedClient} verify={c=>verifyUnified(c,username).then(v=>v.uid)} username={username} onboarding/> : null} />
             <main className="min-h-0 flex-1 overflow-hidden">
                 {careerAllowed && (career||careerOpened) && <div hidden={!career} style={{height:'100%'}}><RewardPage onBack={()=>{const from=location.state?.from;const path=typeof from==="string"?from.replace(/^\/app/, ""):"";navigate(`/app${screenRegistry[path]&&canAccessScreen(path)?path:landing}`)}}/></div>}
                 {!career && !ready && <EvoraLoading message="Çalışma alanınız hazırlanıyor…" />}

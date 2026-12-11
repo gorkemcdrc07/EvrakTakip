@@ -19,7 +19,7 @@ import { supabase } from "./supabaseClient";
 
 const tabIcons = { "/anasayfa": LayoutDashboard, "/evrak-ekle": FilePlus2, "/toplu-evraklar": Files, "/lokasyonlar": MapPinned, "/projeler": FolderKanban, "/evrak-raporlari": ChartNoAxesCombined, "/raporlar": ChartNoAxesCombined, "/kargo-bilgisi-ekle": Truck, "/tum-kargo-bilgileri": Truck, "/ExcelDonusum": FileSpreadsheet, "/jpg-to-pdf": ImageDown, "/pdf-sikistirma": FileArchive, "/tahakkuk": ReceiptText, "/ticket-yonetimi": ShieldCheck, "/yonetim-paneli": UserCog };
 
-export default function TopTabs() {
+export default function TopTabs({pushControl=null}) {
     const navigate = useNavigate();
     const {canAccessScreen}=usePermissions();
     const [darkMode, setDarkMode] = useDarkMode();
@@ -226,6 +226,7 @@ export default function TopTabs() {
                     {unreadNotifications > 0 && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="absolute -right-1.5 -top-1.5 grid min-h-[19px] min-w-[19px] place-items-center rounded-full border-2 border-[#0b1524] bg-rose-500 px-1 text-[9px] font-black text-white shadow-lg">{unreadNotifications > 99 ? "99+" : unreadNotifications}</motion.span>}
                 </motion.button>
 
+                {pushControl}
                 <motion.button whileTap={{ scale: .96 }} onClick={() => setTicketOpen(true)} className="relative flex h-10 shrink-0 items-center gap-2 overflow-hidden rounded-xl border border-cyan-400/25 bg-cyan-400/[0.09] px-3 text-xs font-extrabold text-cyan-200 shadow-[0_8px_22px_rgba(8,145,178,0.10)] hover:bg-cyan-400/[0.14]">
                     <LifeBuoy size={16} className="relative" /><span className="relative hidden sm:inline">Ticket</span><span className="hidden">Ctrl ⇧ T</span>
                 </motion.button>
