@@ -1,3 +1,4 @@
+import {startBackgroundTask} from '../EvoraBackgroundTasks';
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock3, ReceiptText, RefreshCw, Search, CalendarClock, X, Eye } from "lucide-react";
@@ -38,14 +39,15 @@ export default function TahakkukTakip({tabId}={}) {
     const mounted=useRef(false);
     const load=useCallback(async (notify=false)=>{
         if(busy.current)return;
+        const bgTask=startBackgroundTask(tabId,'/tahakkuk-takip','Tahakkuk Takip');
         busy.current=true;setLoading(true);setError("");
         try {
             const {data,error:err}=await supabase.from("tahakkuk").select("*").order("odeme_gunu",{ascending:true});
             if(err)throw err;
-            if(mounted.current){setRows(data||[]);if(notify)evoraToast("success","Tahakkuk takip verileri yenilendi.");}
-        } catch(e){if(mounted.current){setError(e?.message||"Veriler alınamadı.");evoraToast("error","Tahakkuk verileri alınamadı. Yeniden deneyin.");}}
-        finally{busy.current=false;if(mounted.current)setLoading(false);}
-    },[]);
+            const sent=bgTask.finish("success",`${(data||[]).length} tahakkuk kaydı yüklendi.`);if(mounted.current){setRows(data||[]);if(!sent&&notify)evoraToast("success","Tahakkuk takip verileri yenilendi.");}
+        } catch(e){if(mounted.current){setError(e?.message||"Veriler alınamadı.");if(!bgTask.finish("error","Tahakkuk verileri alınamadı. Yeniden deneyin."))evoraToast("error","Tahakkuk verileri alınamadı. Yeniden deneyin.");}}
+        finally{bgTask.finish("error","Tahakkuk verileri alınamadı.",false);busy.current=false;if(mounted.current)setLoading(false);}
+    },[tabId]);
     useEffect(()=>{mounted.current=true;load();return()=>{mounted.current=false;};},[load]);
     useEffect(()=>{const id=setInterval(()=>setToday(todayTR()),30000);return()=>clearInterval(id);},[]);
     useEffect(()=>{if(!active||!tableRef.current)return;const el=tableRef.current;const update=()=>{if(el.clientHeight>0)setPageSize(Math.max(1,Math.floor((el.clientHeight-39)/43)));};update();const ro=new ResizeObserver(update);ro.observe(el);return()=>ro.disconnect();},[active]);

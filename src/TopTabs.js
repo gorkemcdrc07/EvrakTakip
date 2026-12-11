@@ -1,3 +1,4 @@
+import {useBackgroundTasks} from "./EvoraBackgroundTasks";
 import {endUnifiedSession} from "./EvoraUnifiedAuth";
 import { RewardProfile } from "./EvoraRewards";
 import { usePermissions } from "./permissions/PermissionContext";
@@ -41,6 +42,7 @@ export default function TopTabs({pushControl=null}) {
     const allTabs = useTabStore((s) => s.tabs);
     const tabs = useMemo(()=>allTabs.filter(t=>canAccessScreen(t.path)),[allTabs,canAccessScreen]);
     const activeTabId = useTabStore((s) => s.activeTabId);
+    const backgroundJobs=useBackgroundTasks(s=>s.running);
     const setActiveTab = useTabStore((s) => s.setActiveTab);
     const openTab = useTabStore((s) => s.openTab);
     const closeTab = useTabStore((s) => s.closeTab);
@@ -247,6 +249,7 @@ export default function TopTabs({pushControl=null}) {
                                 {active && <motion.span layoutId="navbar-active-tab" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gradient-to-r from-blue-500 to-cyan-300 shadow-[0_0_10px_#22d3ee]" />}
                                 <motion.span className={`relative grid h-8 w-8 shrink-0 place-items-center rounded-lg ${active ? "bg-gradient-to-br from-blue-600 to-cyan-400 text-white shadow-md shadow-cyan-950/30" : "bg-white/[0.055] text-slate-400 group-hover:text-cyan-300"}`}><Icon size={16} /></motion.span>
                                 <span className="relative min-w-0 flex-1 truncate text-[13px] font-bold">{tab.title}</span>
+                                {Object.values(backgroundJobs).some(j=>j.tabId===tab.id)&&<span className="evbg-tab-spinner" title="Arka planda işlem devam ediyor" aria-label="İşlem devam ediyor">◌</span>}
                                 <button onClick={(event) => closeOne(event, tab)} className="relative grid h-6 w-6 shrink-0 place-items-center rounded-md text-slate-500 opacity-70 transition hover:bg-red-500/15 hover:text-red-300 group-hover:opacity-100" aria-label={`${tab.title} sekmesini kapat`}><X size={13} /></button>
                             </motion.div>;
                         })}

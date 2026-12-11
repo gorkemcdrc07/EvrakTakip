@@ -1,3 +1,4 @@
+import {startBackgroundTask} from './EvoraBackgroundTasks';
 import React, { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ExcelJS from 'exceljs';
@@ -120,6 +121,7 @@ function HedefKargo({tabId}) {
             return;
         }
 
+        const bgTask=startBackgroundTask(tabId,'/hedef-kargo','Hedef Kargo');
         setLoading(true);
         setLoadingCount(0);
         setPage(1);
@@ -199,13 +201,10 @@ function HedefKargo({tabId}) {
 
             setKargoData(all);
             setLoadedRange({ start: startDate, end: endDate });
-            showToast(
-                'success',
-                `${all.length.toLocaleString('tr-TR')} kayıt yüklendi • ${pendingRows.length.toLocaleString('tr-TR')} bekleyen`
-            );
+            if(!bgTask.finish('success',`${all.length.toLocaleString('tr-TR')} kayıt yüklendi • ${pendingRows.length.toLocaleString('tr-TR')} bekleyen`))showToast('success',`${all.length.toLocaleString('tr-TR')} kayıt yüklendi • ${pendingRows.length.toLocaleString('tr-TR')} bekleyen`);
         } catch (error) {
             console.error(error);
-            showToast('error', error.message || 'Veri alınamadı.');
+            if(!bgTask.finish('error',error.message || 'Veri alınamadı.'))showToast('error', error.message || 'Veri alınamadı.');
         } finally {
             setLoading(false);
         }

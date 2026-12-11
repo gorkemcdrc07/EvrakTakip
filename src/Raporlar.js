@@ -1,3 +1,4 @@
+import {startBackgroundTask} from './EvoraBackgroundTasks';
 import React, { useMemo, useState, useRef } from 'react';
 import api from './apiClient';
 import ExcelJS from 'exceljs';
@@ -133,7 +134,7 @@ function addSummarySheet(workbook, data, startDate, endDate) {
   return sheet;
 }
 
-export default function Raporlar() {
+export default function Raporlar({tabId}={}) {
   const navigate = useNavigate();
   const {canUseAction}=usePermissions();
   const [exporting,setExporting]=useState(false),[loadedRange,setLoadedRange]=useState(null);
@@ -169,7 +170,8 @@ export default function Raporlar() {
 
   const fetchData=async()=>{
     if(fetchLock.current||exportLock.current)return;fetchLock.current=true;
-    setLoading(true);setHata(null);setProgress(5);setFound(0);
+    const bgTask=startBackgroundTask(tabId,'/raporlar','Reel Raporları');
+        setLoading(true);setHata(null);setProgress(5);setFound(0);
     try{
       const parsedStart=parseFlexibleDateInput(startDateText);
       const parsedEnd=parseFlexibleDateInput(endDateText);
@@ -192,8 +194,8 @@ export default function Raporlar() {
         const body={startDate:effectiveStart?effectiveStart.toISOString():null,endDate:effectiveEnd?effectiveEnd.toISOString():null,userId:1,CustomerId:0,SupplierId:0,DriverId:0,TMSDespatchId:0,VehicleId:0,DocumentPrint:'',WorkingTypesId:[]};
         const resp=await api.post('/tmsdespatches/getall',body); all.push(...(resp?.data?.Data||[])); setFound(all.length); setProgress(94);
       }
-      setVeriler(all);setLoadedRange([effectiveStart,effectiveEnd]);setProgress(100);evoraToast("success",`${numberTR(all.length)} ham kayıt yüklendi.`);
-    }catch(e){console.error(e);setHata(e?.message||'Veri alınamadı. Lütfen tarih aralığını kontrol edip tekrar deneyin.');evoraToast('error',e?.message||'Veri alınamadı.');}
+      setVeriler(all);setLoadedRange([effectiveStart,effectiveEnd]);setProgress(100);if(!bgTask.finish("success",`${numberTR(all.length)} ham kayıt yüklendi.`))evoraToast("success",`${numberTR(all.length)} ham kayıt yüklendi.`);
+    }catch(e){console.error(e);setHata(e?.message||'Veri alınamadı. Lütfen tarih aralığını kontrol edip tekrar deneyin.');if(!bgTask.finish('error',e?.message||'Veri alınamadı.'))evoraToast('error',e?.message||'Veri alınamadı.');}
     finally{fetchLock.current=false;setLoading(false);}
   };
 

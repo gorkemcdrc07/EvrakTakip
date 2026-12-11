@@ -1,3 +1,4 @@
+import {startBackgroundTask} from './EvoraBackgroundTasks';
 // TopluEvraklar.jsx (Güncel - Modern UI + tema uyumlu HERO + modern butonlar + filtre paneli düzeltildi)
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabaseClient";
@@ -114,6 +115,7 @@ function TopluEvraklar({tabId}) {
     }, []);
 
     const fetchVeriler = async (feedback=false) => {
+        const bgTask=startBackgroundTask(tabId,'/toplu-evraklar','Tüm Evraklar');
         setLoading(true);setLoadError('');
         try {
         const { data: evrakData, error } = await supabase
@@ -152,9 +154,9 @@ function TopluEvraklar({tabId}) {
         setEvraklar(sortedEvraklar);
         setLokasyonlar(lokasyonMap);
         setProjeler(projeMap);
-        if(feedback)evoraToast('success','Evrak listesi yenilendi.');
+        if(!bgTask.finish('success',`${sortedEvraklar.length} evrak yüklendi.`)&&feedback)evoraToast('success','Evrak listesi yenilendi.');
         return true;
-        } catch(e){console.error(e);setLoadError(e?.message||'Evraklar alınamadı.');evoraToast('error','Evrak listesi alınamadı. Yeniden deneyin.');return false;}
+        } catch(e){console.error(e);setLoadError(e?.message||'Evraklar alınamadı.');if(!bgTask.finish('error','Evrak listesi alınamadı. Yeniden deneyin.'))evoraToast('error','Evrak listesi alınamadı. Yeniden deneyin.');return false;}
         finally{setLoading(false);}
     };
 

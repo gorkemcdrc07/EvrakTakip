@@ -1,3 +1,4 @@
+import {startBackgroundTask} from './EvoraBackgroundTasks';
 import React, { useState, useRef, useEffect } from 'react';
 import api from './apiClient';
 import DatePicker from 'react-datepicker';
@@ -89,7 +90,7 @@ const safeFilePart = (s, maxLen = 60) => {
 
 
 // ---------- 2. ANA BİLEŞEN ----------
-const TopluTutanak = () => {
+const TopluTutanak = ({tabId}={}) => {
     const navigate = useNavigate();
     const [startDate, setStartDate] = useState(new Date());
     const [endDate, setEndDate] = useState(new Date());
@@ -157,6 +158,7 @@ const TopluTutanak = () => {
     const fetchData = async () => {
         if (!startDate || !endDate || startDate > endDate) {evoraToast('warning','Geçerli bir tarih aralığı seçin.');return;}
         if (loading || vknLoading || creating || creatingPdf) return;
+        const bgTask=startBackgroundTask(tabId,'/toplu-tutanak','Toplu Tutanak');
         setLoading(true);
         setHata(null);
         setSelectedIds([]);
@@ -209,11 +211,11 @@ const TopluTutanak = () => {
                 });
 
             setVeriler(filtered);
-            evoraToast("success", `${filtered.length} sefer listelendi.`);
+            if(!bgTask.finish("success",`${filtered.length} sefer listelendi.`))evoraToast("success", `${filtered.length} sefer listelendi.`,"Toplu Tutanak hazır");
         } catch (e) {
             console.error(e);
             setHata('Veri alınamadı. Lütfen tekrar deneyin.');
-            evoraToast('error','Veri alınamadı. Lütfen tekrar deneyin.');
+            if(!bgTask.finish('error','Veri alınamadı. Lütfen tekrar deneyin.'))evoraToast('error','Veri alınamadı. Lütfen tekrar deneyin.');
         } finally {
             setLoading(false);
         }
@@ -221,6 +223,7 @@ const TopluTutanak = () => {
 
     // ✅ VKN GETİR: tablodaki "Tedarikçi" -> supabase firmalar.unvan eşleştir
     const handleVknGetir = async () => {
+        const bgTask=startBackgroundTask(tabId,'/toplu-tutanak','VKN eşleştirme');
         setVknLoading(true);
         setVknHata(null);
         setVknProgress(6);
@@ -240,6 +243,7 @@ const TopluTutanak = () => {
 
             if (unvanlar.length === 0) {
                 setFirmaEslesmeleri({});
+                bgTask.finish("success","Eşleştirilecek firma bulunamadı.");
                 return;
             }
 
@@ -275,11 +279,11 @@ const TopluTutanak = () => {
             setFirmaEslesmeleri(map);
             setVknFound(Object.keys(map).length);
             setVknProgress(100);
-            evoraToast("success", `${Object.keys(map).length} firma eşleştirildi.`);
+            if(!bgTask.finish("success",`${Object.keys(map).length} firma eşleştirildi.`))evoraToast("success", `${Object.keys(map).length} firma eşleştirildi.`,"VKN eşleştirme hazır");
         } catch (e) {
             console.error(e);
             setVknHata('Firma bilgileri çekilemedi. Lütfen tekrar deneyin.');
-            evoraToast('error','Firma bilgileri çekilemedi.');
+            if(!bgTask.finish('error','Firma bilgileri çekilemedi.'))evoraToast('error','Firma bilgileri çekilemedi.');
         } finally {
             setTimeout(() => setVknLoading(false), 450);
         }

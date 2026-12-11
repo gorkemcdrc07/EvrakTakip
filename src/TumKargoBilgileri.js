@@ -1,3 +1,4 @@
+import {startBackgroundTask} from './EvoraBackgroundTasks';
 import React, { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabaseClient";
 import { createPortal } from "react-dom";
@@ -482,7 +483,8 @@ export default function TumKargoBilgileri({tabId}) {
       return;
     }
 
-    busyRef.current=true;
+    const bgTask=startBackgroundTask(tabId,'/tum-kargo-bilgileri','Tüm Kargo Bilgileri');
+        busyRef.current=true;
     setLoading(true);
 
     setRows([]);
@@ -521,11 +523,11 @@ export default function TumKargoBilgileri({tabId}) {
       setLoadedRange({ start: queryStart, end: queryEnd });
       setSavedJson("cargoLastRange", { start: queryStart, end: queryEnd });
       setHasLoaded(true);
-      showToast("success", `${all.length.toLocaleString("tr-TR")} kayıt yüklendi.`);
+      if(!bgTask.finish("success",`${all.length.toLocaleString("tr-TR")} kayıt yüklendi.`))showToast("success", `${all.length.toLocaleString("tr-TR")} kayıt yüklendi.`);
     } catch (err) {
       console.error(err);
       setHasLoaded(false);
-      showToast("error", "Kargo verileri alınamadı.");
+      if(!bgTask.finish("error","Kargo verileri alınamadı."))showToast("error", "Kargo verileri alınamadı.");
     } finally {
 
       busyRef.current=false;setLoading(false);
