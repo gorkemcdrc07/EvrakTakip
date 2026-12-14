@@ -1,0 +1,71 @@
+/* EVORA V111 - scoped compact workspace */
+.tt-screen.tt-v111 {padding:10px 14px 8px;min-height:0;--tt-line:#dbe3ed;--tt-surface:#fff;--tt-muted:#64748b;--tt-text:#17243a;--tt-soft:#f3f6fa;--tt-accent:#0369a1;}
+.dark .tt-screen.tt-v111 {--tt-line:#334155;--tt-surface:#111927;--tt-muted:#a5b4c8;--tt-text:#e5e7eb;--tt-soft:#0d141f;--tt-accent:#7dd3fc;}
+.tt-v111 .tt-wrap {width:100%;max-width:none;margin:0;}
+.tt-v111 .tt-page-title {margin:0 0 8px;padding:0;gap:9px;flex-direction:row;align-items:center;}
+.tt-v111 .tt-page-title-text {flex:1;min-width:0;}
+.tt-v111 .tt-page-title h1 {font-size:21px;line-height:1.2;margin:0;}
+.tt-v111 .tt-page-title .evora-eyebrow {font-size:9px;letter-spacing:.08em;}
+.tt-v111 .tt-status-pill {padding:5px 9px;}
+.tt-v111 .tt-aside {display:grid;grid-template-columns:minmax(340px,1.15fr) minmax(370px,1fr);gap:8px;margin:0 0 8px;}
+.tt-v111 .tt-card {border-radius:11px;box-shadow:none;}
+.tt-v111 .tt-filter-card,.tt-v111 .tt-export-card {padding:8px 10px;min-width:0;}
+.tt-v111 .tt-card-head {margin:0 0 5px;display:flex;align-items:center;gap:7px;}
+.tt-v111 .tt-card-head h2 {font-size:12px;margin:0;}
+.tt-v111 .tt-card-label {font-size:8px;}
+.tt-v111 .tt-filter-card {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;column-gap:8px;row-gap:4px;}
+.tt-v111 .tt-filter-card .tt-card-head,.tt-v111 .tt-quick-dates,.tt-v111 .tt-auto-fields {grid-column:1/-1;}
+.tt-v111 .tt-date-box {grid-template-columns:minmax(0,1fr) 15px minmax(0,1fr);gap:4px;}
+.tt-v111 .tt-date-field {min-width:0;}
+.tt-v111 .tt-date-field span {margin-bottom:2px;font-size:9px;}
+.tt-v111 .tt-date-input-wrap {min-height:32px;height:32px;padding:0 6px;gap:4px;border-radius:7px;}
+.tt-v111 .tt-date-input-wrap svg {width:14px;flex-shrink:0;}
+.tt-v111 .react-datepicker-wrapper,.tt-v111 .react-datepicker__input-container {width:100%;min-width:0;}
+.tt-v111 .tt-date-input {font-size:12px;min-width:0;padding:0;}
+.tt-v111 .tt-date-arrow {height:32px;}
+.tt-v111 .tt-primary-btn {width:auto;min-height:32px;height:32px;margin:0;padding:0 11px;border-radius:7px;text-transform:none;letter-spacing:0;font-size:11px;box-shadow:none;}
+.tt-v111 .tt-quick-dates {display:flex;gap:4px;flex-wrap:wrap;}
+.tt-v111 .tt-quick-dates button {border:1px solid var(--tt-line);background:var(--tt-soft);color:var(--tt-text);border-radius:6px;padding:3px 8px;font-family:inherit;font-weight:600;font-size:10px;cursor:pointer;}
+.tt-v111 .tt-quick-dates button:hover {border-color:var(--tt-accent);color:var(--tt-accent);}
+.tt-v111 .tt-quick-dates button:disabled {opacity:.45;cursor:not-allowed;}
+.tt-v111 .tt-auto-fields {display:flex;align-items:center;gap:5px;margin:0;flex-wrap:wrap;}
+.tt-v111 .tt-auto-tags {margin:0;gap:3px;}
+.tt-v111 .tt-auto-tag {padding:2px 4px;font-size:8px;}
+.tt-v111 .tt-export-grid {grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;}
+.tt-v111 .tt-export-btn {min-height:48px;padding:5px;gap:5px;border-radius:8px;align-items:center;}
+.tt-v111 .tt-export-icon {width:25px;height:25px;border-radius:6px;}
+.tt-v111 .tt-export-icon svg {width:15px;height:15px;}
+.tt-v111 .tt-export-btn strong {font-size:11px;white-space:normal;line-height:1.15;}
+.tt-v111 .tt-export-btn span {font-size:9px;line-height:1.15;}
+.tt-v111 .tt-summary-card {grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:4px 10px;}
+.tt-v111 .tt-summary-card .tt-card-head {margin:0;flex-shrink:0;}
+.tt-v111 .tt-summary-grid {display:flex;gap:8px;flex:1;flex-wrap:wrap;}
+.tt-v111 .tt-summary-item {flex:1;min-width:100px;padding:3px 9px;border-radius:6px;gap:9px;}
+.tt-v111 .tt-summary-item strong {font-size:14px;}
+.tt-v111 .tt-main {gap:6px;}
+.tt-v111 .tt-table-header {padding:6px 10px;gap:6px;flex-direction:row;align-items:center;}
+.tt-v111 .tt-table-header h2 {font-size:13px;margin:0;}
+.tt-v111 .tt-table-actions {gap:5px;}
+.tt-v111 .tt-filter-count,.tt-v111 .tt-select-all,.tt-v111 .tt-clear-filters {height:29px;}
+.tt-v111 .tt-table-scroll {max-height:clamp(240px,calc(100dvh - 320px),1100px);overflow:auto;}
+.tt-v111 .tt-table {min-width:1050px;}
+.tt-v111 .tt-table th:nth-child(2){width:25%}.tt-v111 .tt-table th:nth-child(3){width:30%}.tt-v111 .tt-table th:nth-child(4){width:15%}.tt-v111 .tt-table th:nth-child(5){width:11%}.tt-v111 .tt-table th:nth-child(6){width:15%}
+.tt-v111 .tt-col-check {width:42px;}
+.tt-v111 .tt-table thead th {height:32px;padding:6px 8px;line-height:18px;box-sizing:border-box;}
+.tt-v111 .tt-table thead .tt-filter-row th {top:32px;height:auto;padding:4px 6px;}
+.tt-v111 .tt-column-filter {height:25px;padding:0 6px;border-radius:5px;}
+.tt-v111 .tt-column-filter--mt {margin-top:3px;}
+.tt-v111 .tt-table tbody td {padding:6px 8px;vertical-align:middle;}
+.tt-v111 .tt-company-name {font-size:11px;line-height:1.3;}
+.tt-v111 .tt-company-sub {margin-top:2px;line-height:1.3;}
+.tt-v111 .tt-check {width:22px;height:22px;border-radius:5px;}
+.tt-v111 .tt-info-list {gap:3px;}
+.tt-v111 .tt-info-chip strong {padding:2px 4px;}
+.tt-v111 .tt-trip-date {margin-top:2px;}
+.tt-v111 .tt-plate,.tt-v111 .tt-status-badge {padding:3px 6px;}
+.tt-v111 .tt-v111-pager {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;flex-wrap:wrap;border-top:1px solid var(--tt-line);background:var(--tt-surface);color:var(--tt-muted);font-size:11px;}
+.tt-v111 .tt-v111-pager>div,.tt-v111 .tt-v111-size {display:flex;align-items:center;gap:7px;}
+.tt-v111 .tt-v111-size select {height:30px;min-width:67px;border:1px solid var(--tt-line);border-radius:7px;background:var(--tt-surface);color:var(--tt-text);padding:0 6px;font-size:12px;}
+.tt-v111 .tt-footer {margin-top:7px;}
+@media(max-width:1100px){.tt-v111 .tt-aside{grid-template-columns:1fr;}.tt-v111 .tt-table-scroll{max-height:60vh;}}
+@media(max-width:600px){.tt-v111 .tt-filter-card{grid-template-columns:1fr;}.tt-v111 .tt-primary-btn{width:100%;}.tt-v111 .tt-export-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.tt-v111 .tt-summary-card{flex-wrap:wrap;}.tt-v111 .tt-table-header{flex-wrap:wrap;}.tt-v111 .tt-page-title{flex-wrap:wrap;}.tt-v111 .tt-v111-size{margin-left:auto;}}

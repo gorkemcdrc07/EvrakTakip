@@ -1,0 +1,19 @@
+.evra-layer{position:fixed;inset:0;z-index:20000;pointer-events:none}
+.evra-card{position:absolute;right:max(20px,env(safe-area-inset-right));bottom:max(20px,env(safe-area-inset-bottom));width:min(340px,calc(100vw - 24px));box-sizing:border-box;padding:16px;border-radius:18px;color:#f2f6ff;background:linear-gradient(150deg,#1a2942,#0c1423);border:1px solid #ffffff1f;box-shadow:0 20px 50px #0007,inset 0 1px #ffffff14}
+.evra-head{display:flex;gap:10px;align-items:center}.evra-head>svg{color:#4fe0b4;flex:none}.evra-head strong{display:block;font-size:14px}.evra-head small{display:block;font-size:11px;color:#9db0cc}
+.evra-values{display:flex;gap:8px;margin-top:12px}
+.evra-value{flex:1;display:flex;align-items:center;gap:7px;padding:10px;border-radius:12px;border:1px solid #a78bfa45;background:#8b5cf61c}
+.evra-value b{font-size:20px;font-variant-numeric:tabular-nums}.evra-value em{font-style:normal;font-size:11px;color:#c8d4e8}
+.evra-value.evra-coin{border-color:#f5c45150;background:#f5b83d18}
+span.evra-coin{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 32% 25%,#fff3bd,#eeb53c 50%,#9a6214);border:2px solid #ffe29a;box-sizing:border-box;box-shadow:0 2px 0 #7a4b10,0 0 14px #ffc64d99;color:#704609;font:900 11px/1 system-ui;animation:evra-spin .9s linear infinite}
+span.evra-coin b{font:inherit}
+.evra-bolt{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;color:#f3e8ff;background:radial-gradient(circle,#b794ff,#6d28d9 70%);box-shadow:0 0 8px #a855f7,0 0 20px #7c3aed;animation:evra-charge .35s steps(2) infinite}
+.evra-particle{position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px}.evra-particle>span{position:absolute;inset:0}
+.evra-hit-xp{--evra-glow:#a855f7;animation:evra-hit .8s ease-out}.evra-hit-coin{--evra-glow:#f7bd45;animation:evra-hit .8s ease-out}
+.evra-coin-chip{display:inline-flex;align-items:center;gap:4px;font-size:9px;color:#ffd577;border-radius:6px;width:max-content}
+.evra-track{display:block;height:4px;border-radius:8px;overflow:hidden;background:#94a3b83b}.evra-track i{display:block;height:100%;background:linear-gradient(90deg,#6d28d9,#22b8e8);box-shadow:0 0 8px #a855f7;transition:width .9s cubic-bezier(.22,1,.36,1)}
+@keyframes evra-spin{to{transform:rotateY(360deg)}}
+@keyframes evra-charge{50%{filter:brightness(1.5)}}
+@keyframes evra-hit{35%{transform:scale(1.14);filter:brightness(1.5) drop-shadow(0 0 10px var(--evra-glow))}}
+@media(max-width:600px){.evra-card{right:12px;bottom:max(12px,env(safe-area-inset-bottom));padding:12px}.evra-value b{font-size:17px}}
+@media(prefers-reduced-motion:reduce){.evra-layer *,.evra-hit-xp,.evra-hit-coin{animation:none!important;transition:none!important}}

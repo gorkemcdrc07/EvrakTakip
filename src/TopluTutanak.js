@@ -1,15 +1,17 @@
 import {startBackgroundTask} from './EvoraBackgroundTasks';
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import api from './apiClient';
 import DatePicker from 'react-datepicker';
 import { tr } from 'date-fns/locale';
 import {
-    Search, Loader2, Calendar as CalendarIcon, ArrowRight,
+    Search, Loader2, ArrowRight,
     Download, FileCheck2, CheckCircle2, Building2
 } from 'lucide-react';
 import 'react-datepicker/dist/react-datepicker.css';
 import './TopluTutanak.css';
 import './evora-documents.css';
+import './TopluTutanakV111.css';
+import './TopluTutanakV112.css';
 import {evoraToast} from './EvoraFeedback';
 
 import { useNavigate } from "react-router-dom";
@@ -101,9 +103,9 @@ const TopluTutanak = ({tabId}={}) => {
     const [selectedIds, setSelectedIds] = useState([]);
     const [hata, setHata] = useState(null);
     const [page,setPage] = useState(1);
-    const [pageSize,setPageSize] = useState(6);
+    const [pageSize,setPageSize] = useState(()=>{try{const v=localStorage.getItem('evora.tt.pageSize.v111');return ['10','25','50','100','250','500','all'].includes(v)?v:'50';}catch{return '50';}});
+    const changePageSize=(e)=>{const v=e.target.value;setPageSize(v);setPage(1);try{localStorage.setItem('evora.tt.pageSize.v111',v);}catch{}tableRef.current?.scrollTo(0,0);};
     const tableRef=useRef(null);
-    useEffect(()=>{const el=tableRef.current;if(!el)return;const resize=()=>{if(el.clientHeight>0)setPageSize(Math.max(1,Math.floor((el.clientHeight-100)/88)))};resize();const ro=typeof ResizeObserver==='undefined'?null:new ResizeObserver(resize);ro?.observe(el);window.addEventListener('resize',resize);return()=>{ro?.disconnect();window.removeEventListener('resize',resize)}},[]);
 
     // ✅ Tablo sütun filtreleri
     const [tableFilters, setTableFilters] = useState({
@@ -666,10 +668,11 @@ const TopluTutanak = ({tabId}={}) => {
         );
     });
 
-    const pages=Math.max(1,Math.ceil(filteredVeriler.length/pageSize));
+    const effectiveSize=pageSize==='all'?Math.max(1,filteredVeriler.length):Number(pageSize);
+    const pages=Math.max(1,Math.ceil(filteredVeriler.length/effectiveSize));
     const currentPage=Math.min(page,pages);
-    const pageStart=(currentPage-1)*pageSize;
-    const pageRows=filteredVeriler.slice(pageStart,pageStart+pageSize);
+    const pageStart=(currentPage-1)*effectiveSize;
+    const pageRows=filteredVeriler.slice(pageStart,pageStart+effectiveSize);
     const hasActiveTableFilter = Object.values(tableFilters).some((value) => value.trim() !== '');
     const selectedFilteredIds = filteredVeriler.map((item) => item.TMSDespatchId);
     const isAllFilteredSelected = filteredVeriler.length > 0 && selectedFilteredIds.every((id) => selectedIds.includes(id));
@@ -686,155 +689,30 @@ const TopluTutanak = ({tabId}={}) => {
     };
 
     return (
-        <div className="tt-screen ev45-bulk">
-
-
+        <div className="tt-screen ev45-bulk tt-v111 tt-v112">
             <div className="tt-wrap">
-                <div className="tt-page-title">
-                    <div className="tt-page-title-text">
-                        <span className="evora-eyebrow">EVORA / BELGE YÖNETİMİ</span><h1>Toplu Tutanak</h1>
-                        <p>TMS üzerinden tarih aralığına göre seferleri çekin, firma bilgilerini eşleştirin ve toplu Word/PDF çıktısı alın.</p>
-                    </div>
-                    <button type="button" className="evora-btn" onClick={()=>navigate('/anasayfa')}>Ana sayfa</button>
-                    <div className={`tt-status-pill ${loading || creating || creatingPdf || vknLoading ? 'tt-status-pill--busy' : ''}`}>
-                        <span className="tt-status-dot" />
-                        {loading || creating || creatingPdf || vknLoading ? 'İşlemde' : 'Hazır'}
-                    </div>
-                </div>
-
+                <header className="tt112-heading">
+                    <div className="tt112-heading-icon"><FileCheck2 size={23}/></div>
+                    <div><h1>Toplu Tutanak</h1><small>Sefer ve belge yönetimi</small></div>
+                    <div className="tt112-metrics"><span><b>{veriler.length}</b> sefer</span><span><b>{selectedIds.length}</b> seçili</span><span><b>{Object.keys(firmaEslesmeleri).length}</b> eşleşme</span></div>
+                    <button className="tt112-button" type="button" onClick={()=>navigate('/anasayfa')}>Ana sayfa</button>
+                </header>
                 <div className="tt-layout">
-                    <aside className="tt-aside">
-                        <section className="tt-card tt-filter-card">
-                            <div className="tt-card-head">
-                                <span className="tt-card-label">Veri Kaynağı</span>
-                                <h2>Tarih Aralığı</h2>
-                            </div>
-
-                            <div className="tt-date-box">
-                                <label className="tt-date-field">
-                                    <span>Başlangıç</span>
-                                    <div className="tt-date-input-wrap">
-                                        <CalendarIcon size={17} />
-                                        <DatePicker
-                                            selected={startDate}
-                                            onChange={(d) => setStartDate(d)}
-                                            dateFormat="dd.MM.yyyy"
-                                            locale={tr}
-                                            weekStartsOn={1}
-                                            showPopperArrow={false}
-                                            className="tt-date-input"
-                                        />
-                                    </div>
-                                </label>
-
-                                <div className="tt-date-arrow">
-                                    <ArrowRight size={18} />
-                                </div>
-
-                                <label className="tt-date-field">
-                                    <span>Bitiş</span>
-                                    <div className="tt-date-input-wrap">
-                                        <CalendarIcon size={17} />
-                                        <DatePicker
-                                            selected={endDate}
-                                            onChange={(d) => setEndDate(d)}
-                                            dateFormat="dd.MM.yyyy"
-                                            locale={tr}
-                                            weekStartsOn={1}
-                                            showPopperArrow={false}
-                                            className="tt-date-input"
-                                        />
-                                    </div>
-                                </label>
-                            </div>
-
-                            <button type="button" className="tt-primary-btn" onClick={fetchData} disabled={loading || vknLoading || creating || creatingPdf}>
-                                {loading ? <Loader2 className="tt-spin" size={18} /> : <Search size={18} />}
-                                Sorgula
-                            </button>
-
-                            <div className="tt-auto-fields">
-                                <span className="tt-auto-label">Uygulanan filtreler</span>
-                                <div className="tt-auto-tags">
-                                    {['SPOT', 'SFR', 'Eksik Evrak Hariç', 'Firma Engelleri'].map((f) => (
-                                        <span key={f} className="tt-auto-tag">{f}</span>
-                                    ))}
-                                </div>
-                            </div>
-                        </section>
-
-                        <section className="tt-card tt-export-card">
-                            <div className="tt-card-head">
-                                <span className="tt-card-label">İşlemler</span>
-                                <h2>Dışa Aktar</h2>
-                            </div>
-
-                            <div className="tt-export-grid">
-                                <button type="button" className={`tt-export-btn tt-export-vkn ${vknLoading ? 'tt-export-vkn--loading' : ''}`} onClick={handleVknGetir} disabled={loading || vknLoading || creating || creatingPdf || veriler.length === 0}>
-                                    <div className="tt-export-icon tt-vkn-button-icon">
-                                        {vknLoading ? <Building2 className="tt-vkn-pulse-icon" size={18} /> : <Building2 size={18} />}
-                                        {vknLoading && <span className="tt-vkn-button-ring" />}
-                                    </div>
-                                    <div className="tt-export-copy">
-                                        <strong>{vknLoading ? 'VKN Eşleştiriliyor' : 'VKN Bilgilerini Getir'}</strong>
-                                        <span>{vknLoading ? `%${Math.max(1, vknProgress)} • ${vknFound} eşleşme` : 'Firma • VKN • TC • IBAN'}</span>
-                                    </div>
-                                    {vknLoading && <span className="tt-mini-progress"><i style={{ width: `${vknProgress}%` }} /></span>}
-                                </button>
-
-                                <button type="button" className="tt-export-btn tt-export-excel" onClick={handleExcelExport} disabled={loading || vknLoading || creating || creatingPdf || veriler.length === 0}>
-                                    <div className="tt-export-icon"><Download size={18} /></div>
-                                    <div>
-                                        <strong>Excel</strong>
-                                        <span>{selectedIds.length ? 'Seçilileri indir' : 'Tüm liste'}</span>
-                                    </div>
-                                </button>
-
-                                <button type="button" className="tt-export-btn tt-export-word" onClick={handleBulkDownload} disabled={loading || vknLoading || selectedIds.length === 0 || creating || creatingPdf}>
-                                    <div className="tt-export-icon">
-                                        {creating ? <Loader2 className="tt-spin" size={18} /> : <FileCheck2 size={18} />}
-                                    </div>
-                                    <div>
-                                        <strong>Word</strong>
-                                        <span>Toplu .docx</span>
-                                    </div>
-                                </button>
-
-                                <button type="button" className="tt-export-btn tt-export-pdf" onClick={handleBulkPdfDownload} disabled={loading || vknLoading || selectedIds.length === 0 || creatingPdf || creating}>
-                                    <div className="tt-export-icon">
-                                        {creatingPdf ? <Loader2 className="tt-spin" size={18} /> : <FileCheck2 size={18} />}
-                                    </div>
-                                    <div>
-                                        <strong>PDF</strong>
-                                        <span>Toplu .pdf</span>
-                                    </div>
-                                </button>
-                            </div>
-                        </section>
-
-                        <section className="tt-card tt-summary-card">
-                            <div className="tt-card-head">
-                                <span className="tt-card-label">Özet</span>
-                                <h2>Sefer Durumu</h2>
-                            </div>
-
-                            <div className="tt-summary-grid">
-                                <div className="tt-summary-item">
-                                    <span>Toplam</span>
-                                    <strong>{veriler.length}</strong>
-                                </div>
-                                <div className="tt-summary-item">
-                                    <span>Seçili</span>
-                                    <strong>{selectedIds.length}</strong>
-                                </div>
-                                <div className="tt-summary-item">
-                                    <span>VKN Eşleşme</span>
-                                    <strong>{Object.keys(firmaEslesmeleri).length}</strong>
-                                </div>
-                            </div>
-                        </section>
-                    </aside>
-
+                    <div className="tt112-toolbar">
+                        <div className="tt112-query">
+                            <label className="tt112-date"><span>Başlangıç</span><DatePicker selected={startDate} onChange={setStartDate} dateFormat="dd.MM.yyyy" locale={tr} weekStartsOn={1} showPopperArrow={false} className="tt112-input"/></label>
+                            <ArrowRight size={15}/>
+                            <label className="tt112-date"><span>Bitiş</span><DatePicker selected={endDate} onChange={setEndDate} dateFormat="dd.MM.yyyy" locale={tr} weekStartsOn={1} showPopperArrow={false} className="tt112-input"/></label>
+                            <select className="tt112-input tt112-range" aria-label="Hazır tarih aralığı" value="" disabled={loading||vknLoading||creating||creatingPdf} onChange={e=>{const days=Number(e.target.value);const end=new Date();end.setHours(0,0,0,0);const start=new Date(end);if(days===-1)start.setDate(1);else start.setDate(start.getDate()-days);if(days===1)end.setDate(end.getDate()-1);setStartDate(start);setEndDate(end);}}><option value="" disabled>Hazır tarihler</option><option value="0">Bugün</option><option value="1">Dün</option><option value="6">Son 7 gün</option><option value="-1">Bu ay</option></select>
+                            <button type="button" className="tt112-button tt112-primary" onClick={fetchData} disabled={loading||vknLoading||creating||creatingPdf}>{loading?<Loader2 className="tt-spin" size={16}/>:<Search size={16}/>} Sorgula</button>
+                        </div>
+                        <div className="tt112-exports">
+                            <button type="button" className="tt112-button tt112-vkn" onClick={handleVknGetir} disabled={loading||vknLoading||creating||creatingPdf||!veriler.length}>{vknLoading?<Loader2 className="tt-spin" size={16}/>:<Building2 size={16}/>} {vknLoading?`VKN %${vknProgress}`:'VKN getir'}</button>
+                            <button type="button" className="tt112-button tt112-excel" onClick={handleExcelExport} disabled={loading||vknLoading||creating||creatingPdf||!veriler.length}><Download size={16}/> Excel</button>
+                            <button type="button" className="tt112-button tt112-word" onClick={handleBulkDownload} disabled={loading||vknLoading||creating||creatingPdf||!selectedIds.length}>{creating?<Loader2 className="tt-spin" size={16}/>:<FileCheck2 size={16}/>} Word</button>
+                            <button type="button" className="tt112-button tt112-pdf" onClick={handleBulkPdfDownload} disabled={loading||vknLoading||creating||creatingPdf||!selectedIds.length}>{creatingPdf?<Loader2 className="tt-spin" size={16}/>:<FileCheck2 size={16}/>} PDF</button>
+                        </div>
+                    </div>
                     <main className="tt-main">
                         {hata && <div className="tt-alert tt-alert-error">{hata}</div>}
                         {vknHata && <div className="tt-alert tt-alert-warn">{vknHata}</div>}
@@ -842,8 +720,8 @@ const TopluTutanak = ({tabId}={}) => {
                         <section className="tt-card tt-table-card">
                             <div className="tt-table-header">
                                 <div>
-                                    <span className="tt-card-label">TMS Seferleri</span>
-                                    <h2>Toplu Tutanak Listesi</h2>
+                                    
+                                    <h2>Sefer listesi</h2>
                                 </div>
                                 <div className="tt-table-actions">
                                     {hasActiveTableFilter && (
@@ -1014,37 +892,12 @@ const TopluTutanak = ({tabId}={}) => {
                                     </tbody>
                                 </table>
                             </div>
-                            <footer className="ev45-pager"><span>{filteredVeriler.length?pageStart+1:0}–{Math.min(pageStart+pageSize,filteredVeriler.length)} / {filteredVeriler.length} kayıt</span><div><button type="button" className="evora-btn" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)} aria-label="Önceki sayfa">‹</button><strong>{currentPage} / {pages}</strong><button type="button" className="evora-btn" disabled={currentPage>=pages} onClick={()=>setPage(currentPage+1)} aria-label="Sonraki sayfa">›</button></div><span>{selectedIds.length} seçili</span></footer>
+                            <footer className="ev45-pager tt-v111-pager"><span>{filteredVeriler.length?pageStart+1:0}–{Math.min(pageStart+effectiveSize,filteredVeriler.length)} / {filteredVeriler.length} kayıt</span><div><button type="button" className="evora-btn" disabled={currentPage<=1} onClick={()=>{setPage(currentPage-1);tableRef.current?.scrollTo(0,0);}} aria-label="Önceki sayfa">‹</button><strong>{currentPage} / {pages}</strong><button type="button" className="evora-btn" disabled={currentPage>=pages} onClick={()=>{setPage(currentPage+1);tableRef.current?.scrollTo(0,0);}} aria-label="Sonraki sayfa">›</button></div><div className="tt-v111-size"><label htmlFor={`tt-page-size-${tabId||'main'}`}>Satır / sayfa</label><select id={`tt-page-size-${tabId||'main'}`} value={pageSize} onChange={changePageSize}>{['10','25','50','100','250','500','all'].map(v=><option key={v} value={v}>{v==='all'?'Tümü':v}</option>)}</select><span>{selectedIds.length} seçili</span></div></footer>
                         </section>
                     </main>
                 </div>
 
-                {selectedIds.length > 0 && (
-                    <div className="tt-bottom-bar">
-                        <div className="tt-bottom-inner">
-                            <div className="tt-bottom-info">
-                                <FileCheck2 size={27} />
-                                <span>{selectedIds.length} Sefer Seçildi</span>
-                            </div>
-                            <div className="tt-bottom-actions">
-                                <button type="button" onClick={handleBulkDownload} disabled={creating || creatingPdf}>
-                                    {creating ? <Loader2 className="tt-spin" size={18} /> : <Download size={18} />}
-                                    Toplu Word İndir
-                                </button>
-                                <button type="button" onClick={handleBulkPdfDownload} disabled={creatingPdf || creating}>
-                                    {creatingPdf ? <Loader2 className="tt-spin" size={18} /> : <Download size={18} />}
-                                    Toplu PDF İndir
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                )}
 
-                <footer className="tt-footer">
-                    <span>© {new Date().getFullYear()} Odak Tedarik Zinciri ve Lojistik A.Ş.</span>
-                    <span className="tt-footer-sep">·</span>
-                    <span>Tüm hakları saklıdır</span>
-                </footer>
             </div>
             
         </div>
