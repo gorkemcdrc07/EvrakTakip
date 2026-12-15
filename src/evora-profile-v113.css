@@ -1,0 +1,42 @@
+/* EVORA V113 — profile only. Existing menu and entitlement checks remain intact. */
+.evreward-profile-root:has(>.ev113-profile){min-width:0;overflow:visible;flex-shrink:0}
+.evreward-profile.ev113-profile{position:relative;display:flex!important;align-items:center!important;gap:12px!important;box-sizing:border-box;min-width:0!important;width:clamp(250px,21vw,360px);max-width:100%;height:auto!important;min-height:76px!important;padding:6px 10px 6px 8px!important;overflow:visible!important;text-align:left;color:#f4f7ff!important;border:1px solid color-mix(in srgb,var(--ev113-accent) 46%,#30415c)!important;border-radius:14px!important;background:radial-gradient(ellipse at 12% 10%,color-mix(in srgb,var(--ev113-bg) 24%,transparent),transparent 60%),linear-gradient(130deg,#18263a,#101a2b 75%)!important;box-shadow:0 3px 14px #02061740,inset 0 1px 0 #ffffff14!important;transition:border-color .2s,box-shadow .2s;isolation:isolate}
+.evreward-profile.ev113-profile:hover,.evreward-profile.ev113-profile:focus-visible{border-color:var(--ev113-accent)!important;box-shadow:0 0 16px color-mix(in srgb,var(--ev113-accent) 24%,transparent)!important}
+.ev113-profile .ev113-portrait-space{position:relative;display:grid;place-items:center;flex:0 0 65px;width:65px;height:64px;overflow:visible!important;isolation:isolate}
+.ev113-profile .evreward-avatar.ev113-portrait{position:relative;display:grid!important;place-items:center;width:50px!important;height:50px!important;min-width:50px!important;min-height:50px!important;flex:none!important;border-radius:50%!important;overflow:visible!important;background:radial-gradient(circle at 35% 20%,color-mix(in srgb,var(--ev113-accent) 45%,#192237),#0a1423 75%)!important;border:1px solid color-mix(in srgb,var(--frame-color) 65%,transparent)!important;font-size:19px!important;color:#f9faff!important;box-shadow:0 0 14px color-mix(in srgb,var(--frame-color) 22%,transparent)!important}
+.ev113-profile .ev113-portrait[data-frame="none"]{box-shadow:none!important}
+.ev113-profile .ev113-portrait[data-frame]:not([data-frame="none"]){border-color:transparent!important}
+.ev113-avatar-art{position:absolute;inset:2px;display:grid;place-items:center;border-radius:50%;overflow:hidden;z-index:1;font-size:18px;font-weight:850}
+.ev113-avatar-art .ev10-asset,.ev113-avatar-art img{width:100%!important;height:100%!important;object-fit:contain!important;transform:scale(1.04)!important;display:block}
+.ev113-profile .ev113-portrait .ev10-frame-layer{position:absolute!important;inset:-24%!important;width:auto!important;height:auto!important;overflow:visible!important;z-index:3!important;pointer-events:none;display:grid!important;place-items:center}
+.ev113-profile .ev113-portrait .ev10-frame-layer img{width:100%!important;height:100%!important;object-fit:contain!important;transform:none!important;filter:drop-shadow(0 0 4px color-mix(in srgb,var(--frame-color) 60%,transparent))!important}
+.ev113-profile .ev113-portrait .ev10-frame-layer>i{position:absolute!important;inset:24%!important;width:auto!important;height:auto!important;border:0!important;border-radius:50%!important;background:transparent!important;pointer-events:none}
+.ev113-profile .ev113-portrait .ev50-effect{z-index:4;top:-8px;right:-5px}
+.ev113-charm{position:absolute;bottom:1px;right:1px;width:21px;height:21px;z-index:5;display:grid;place-items:center;border-radius:50%;background:#101a2c;border:1px solid #e7b75d;box-shadow:0 2px 5px #0006}
+.ev113-charm>*,.ev113-charm img,.ev113-charm svg{width:17px!important;height:17px!important;object-fit:contain}
+.ev113-info{display:grid!important;flex:1 1 auto;min-width:0;gap:3px!important;align-content:center}
+.ev113-identity{display:flex;align-items:center;justify-content:space-between;min-width:0;gap:6px;line-height:1.12}
+.ev113-identity>strong{display:block;min-width:0;flex:1;max-width:none!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px!important;font-weight:800!important;color:#f3f7ff!important;letter-spacing:-.015em}
+.ev113-level{display:inline-flex;align-items:center;justify-content:center;flex:none;border:1px solid color-mix(in srgb,var(--ev113-accent) 42%,transparent);border-radius:6px;padding:2px 5px;white-space:nowrap;color:#e6dcff;font:800 9px/1.2 system-ui;background:color-mix(in srgb,var(--ev113-accent) 14%,#10182a)}
+.ev113-meta{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;white-space:nowrap;line-height:1.15;font-size:9px;color:#a5b6d1}
+.ev113-role,.ev113-title,.ev113-rank{display:inline-flex;align-items:center;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:9px}
+.ev113-role{flex:0 1 auto}.ev113-rank{flex:1 1 auto}.ev113-rank>*{font-size:9px!important;max-width:100%;white-space:nowrap}.ev113-rank svg,.ev113-rank img{width:12px!important;height:12px!important}.ev113-title{flex:0 1 auto;font-weight:750}
+.ev113-profile .evra-progress-labeled{display:flex;gap:5px;align-items:center;min-width:0}
+.ev113-profile .evra-progress-labeled .evra-track{flex:1;min-width:20px;height:5px!important;background:#6d7b9a38;box-shadow:inset 0 1px 2px #0004}
+.ev113-profile .evra-progress-text{flex:none;color:#bcc8e4;font:650 8px/1.1 system-ui;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ev113-balances{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px;min-width:0;margin-top:1px}
+.ev113-balance{position:relative;display:flex;align-items:center;gap:4px;min-width:0;max-width:100%;padding:3px 5px;min-height:23px;box-sizing:border-box;border-radius:7px;font-variant-numeric:tabular-nums;white-space:nowrap;transform-origin:center;isolation:isolate}
+.ev113-xp{background:linear-gradient(100deg,#6d28d92e,#a855f70e);border:1px solid #a78bfa60;color:#e9d9ff}
+.ev113-coin{background:linear-gradient(100deg,#b779142e,#f6c2540e);border:1px solid #f4bf5360;color:#ffe0a1}
+.ev113-xp-mark,.ev113-coin-mark{flex:none;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;font-size:10px;line-height:1;font-weight:900}
+.ev113-xp-mark{color:#fff;background:radial-gradient(circle at 35% 25%,#c4a0ff,#7737e1);box-shadow:0 0 6px #a855f76b}
+.ev113-coin-mark{color:#6d450d;background:radial-gradient(circle at 35% 25%,#fff1af,#efb536);border:1px solid #ffe3a0;box-shadow:0 1px #946018}
+.ev113-value{font-size:12px;font-weight:850;letter-spacing:-.015em;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ev113-unit{margin-left:auto;flex:none;font-size:8px;font-weight:800;opacity:.8}
+.ev113-profile .ev102-profile-chevron{position:static!important;display:grid;place-items:center;flex:none;width:12px;opacity:.75;color:#c5d1eb;margin:0!important}
+/* Preserve the horizontal navbar; let its existing action group grow to fit profile. */
+.ets-header:has(.ev113-profile){overflow:visible}
+@media(max-width:1500px){.evreward-profile.ev113-profile{width:clamp(232px,19vw,290px);gap:8px!important;padding-left:5px!important;padding-right:7px!important}.ev113-profile .ev113-portrait-space{flex-basis:58px;width:58px}.ev113-identity>strong{font-size:12px!important}.ev113-title{display:none}.ev113-balance{padding:3px 4px;gap:3px}.ev113-value{font-size:11px}}
+@media(max-width:1050px){.evreward-profile.ev113-profile{width:224px;min-height:65px!important;gap:6px!important;padding:5px!important}.ev113-profile .ev113-portrait-space{width:51px;height:53px;flex-basis:51px}.ev113-profile .evreward-avatar.ev113-portrait{width:41px!important;height:41px!important;min-width:41px!important;min-height:41px!important}.ev113-role{display:none}.ev113-profile .ev102-profile-chevron{width:9px}}
+@media(max-width:600px){.evreward-profile.ev113-profile{width:205px;gap:5px!important}.ev113-profile .ev113-portrait-space{width:43px;flex-basis:43px}.ev113-profile .evreward-avatar.ev113-portrait{width:35px!important;height:35px!important;min-width:35px!important;min-height:35px!important}.ev113-meta{display:none}.ev113-balance{min-height:21px;padding:2px 3px}.ev113-value{font-size:10px}.ev113-unit{font-size:7px}}
+@media(prefers-reduced-motion:reduce){.ev113-profile,.ev113-profile *{animation:none!important;transition:none!important}}

@@ -1,0 +1,37 @@
+/* V115: only Toplu Tutanak, viewport-bound workspace. */
+.tt-screen.ev45-bulk.tt-v112.tt-v115 {
+  box-sizing:border-box!important;
+  height:var(--tt115-height,calc(100dvh - 100px))!important;
+  min-height:0!important;max-height:var(--tt115-height,calc(100dvh - 100px))!important;
+  display:flex!important;flex-direction:column!important;overflow:hidden!important;
+  padding:10px 12px 6px!important;
+}
+.tt-screen.tt-v115 .tt-wrap,.tt-screen.tt-v115 .tt-layout,.tt-screen.tt-v115 .tt-main {
+  display:flex!important;flex-direction:column!important;flex:1 1 0%!important;
+  min-height:0!important;min-width:0!important;height:auto!important;max-height:none!important;
+  gap:0;overflow:visible!important;
+}
+.tt-screen.tt-v115 .tt112-heading,.tt-screen.tt-v115 .tt112-toolbar,.tt-screen.tt-v115 .tt-alert {flex:0 0 auto!important;}
+.tt-screen.tt-v115 .tt-table-card {
+  display:flex!important;flex-direction:column!important;flex:1 1 0%!important;
+  min-height:0!important;height:auto!important;max-height:none!important;overflow:hidden!important;
+}
+.tt-screen.tt-v115 .tt-table-header,.tt-screen.tt-v115 .tt-v111-pager {
+  position:relative!important;flex:0 0 auto!important;z-index:5;
+}
+.tt-screen.tt-v115 .tt-table-scroll {
+  display:block!important;flex:1 1 0%!important;min-height:0!important;
+  height:auto!important;max-height:none!important;width:100%!important;
+  overflow-x:auto!important;overflow-y:auto!important;overscroll-behavior:contain;
+  scrollbar-width:auto!important;scrollbar-gutter:stable;scrollbar-color:#64748b transparent;
+}
+.tt-screen.tt-v115 .tt-table-scroll::-webkit-scrollbar {width:11px;height:11px;}
+.tt-screen.tt-v115 .tt-table-scroll::-webkit-scrollbar-thumb {background:#64748b;border:2px solid transparent;background-clip:padding-box;border-radius:8px;}
+.tt-screen.tt-v115 .tt-table {width:100%!important;min-width:760px!important;table-layout:fixed!important;}
+.tt-screen.tt-v115 .tt-table thead th {position:sticky!important;top:0!important;z-index:3;}
+.tt-screen.tt-v115 .tt-table thead .tt-filter-row th {top:var(--tt115-head,32px)!important;z-index:4;}
+.tt-screen.tt-v115 .tt-table td {overflow-wrap:anywhere;}
+.tt-screen.tt-v115 .tt-v111-pager {margin:0!important;bottom:auto!important;}
+.tt-screen.tt-v115 .tt-table-scroll:focus-visible {outline:2px solid var(--tt-accent);outline-offset:-2px;}
+/* Extremely short windows: keep controls reachable rather than clip them. */
+@media(max-height:420px){.tt-screen.ev45-bulk.tt-v112.tt-v115{overflow-y:auto!important;}.tt-screen.tt-v115 .tt-wrap{min-height:350px!important;}}

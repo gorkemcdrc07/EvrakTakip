@@ -1,0 +1,16 @@
+/* V117: separate workspaces, no changes outside the Toplu Tutanak route. */
+.tt117-workspaces{width:100%;min-width:0;--tt117-ink:#24354a;--tt117-muted:#64748b;--tt117-border:#dce5ef;--tt117-surface:#fff;--tt117-active:#eef2ff;--tt117-accent:#4f46e5}
+.dark .tt117-workspaces{--tt117-ink:#e5edf9;--tt117-muted:#9aaac0;--tt117-border:#344155;--tt117-surface:#111c2d;--tt117-active:#25294b;--tt117-accent:#a5b4fc}
+.tt117-strip{display:flex;align-items:center;gap:12px;padding:6px 12px;border-bottom:1px solid var(--tt117-border);background:var(--tt117-surface);color:var(--tt117-ink);min-width:0}
+.tt117-tabs{display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow-x:auto;padding:2px;scrollbar-width:thin}
+.tt117-tab{display:flex;align-items:center;flex:none;min-width:135px;border:1px solid var(--tt117-border);border-radius:10px;background:var(--tt117-surface)}
+.tt117-tab.is-active{border-color:var(--tt117-accent);background:var(--tt117-active)}
+.tt117-tab-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1;border:0;background:transparent;color:inherit;text-align:left;padding:5px 9px;cursor:pointer;font:inherit}
+.tt117-tab-copy{display:grid;gap:1px;white-space:nowrap}
+.tt117-tab-copy strong{font-size:11px;font-weight:750;line-height:1.3}.tt117-tab-copy small{font-size:10px;color:var(--tt117-muted);line-height:1.2}
+.tt117-dot{width:8px;height:8px;border-radius:50%;background:#94a3b8;flex:none}.tt117-dot.ready{background:#10b981}.tt117-dot.error{background:#ef4444}.tt117-dot.loading,.tt117-dot.working{background:#38bdf8;animation:tt117pulse 1.2s ease-in-out infinite}
+@keyframes tt117pulse{50%{opacity:.35;box-shadow:0 0 0 4px #38bdf855}}
+.tt117-add,.tt117-close{font:inherit;color:var(--tt117-muted);border:0;background:transparent;cursor:pointer;flex:none;border-radius:7px}.tt117-add{border:1px dashed var(--tt117-border);padding:9px 11px;font-size:11px;font-weight:700;white-space:nowrap}.tt117-close{font-size:17px;padding:2px 7px;margin-right:3px}.tt117-add:hover:not(:disabled),.tt117-close:hover:not(:disabled){color:var(--tt117-accent);background:var(--tt117-active)}.tt117-add:disabled,.tt117-close:disabled{opacity:.38;cursor:not-allowed}
+.tt117-running{font-size:10px;font-weight:700;color:var(--tt117-muted);white-space:nowrap}.tt117-pane[hidden]{display:none!important}.tt117-pane{min-width:0}
+@media(max-width:680px){.tt117-strip{padding-inline:6px;gap:4px}.tt117-running{display:none}.tt117-tab{min-width:105px}}
+@media(prefers-reduced-motion:reduce){.tt117-dot{animation:none!important}}

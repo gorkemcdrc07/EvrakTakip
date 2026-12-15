@@ -14,7 +14,7 @@ const getQueue=()=>queue;
 const storeKey=()=>'evora.reward.anim:'+encodeURIComponent(owner);
 const memory=new Set();
 function firstTime(id){
- const full=owner+'|'+id;if(memory.has(full))return false;memory.add(full);
+ const full=owner+'|'+id;if(memory.has(full))return false;memory.add(full);if(memory.size>1200)memory.delete(memory.values().next().value);
  try{const seen=JSON.parse(localStorage.getItem(storeKey()))||[];if(seen.includes(id))return false;localStorage.setItem(storeKey(),JSON.stringify([...seen,id].slice(-300)));}catch{}
  return true;
 }
@@ -74,7 +74,7 @@ export function RewardCounter({channel,value}){
  },[shown,reduced]);
  return Number.isFinite(display)?<>{display.toLocaleString('tr-TR')}</>:<>—</>;
 }
-export function RewardTrack({xp}){
+export function RewardTrack({xp,showLabel=false}){
  const shown=useHeld('xp',xp),previous=useRef(shown);
  const [bar,setBar]=useState({w:shown%100,snap:false});
  useEffect(()=>{
@@ -84,10 +84,12 @@ export function RewardTrack({xp}){
   const a=setTimeout(()=>setBar({w:0,snap:true}),950),b=setTimeout(()=>setBar({w:shown%100,snap:false}),1010);
   return()=>{clearTimeout(a);clearTimeout(b);};
  },[shown]);
- return <span className="evra-track"><i style={{width:bar.w+'%',transition:bar.snap?'none':undefined}}/></span>;
+ const track=<span className="evra-track" role="progressbar" aria-label="Sonraki seviye" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number.isFinite(shown)?shown%100:0}><i style={{width:bar.w+'%',transition:bar.snap?'none':undefined}}/></span>;
+ return showLabel?<span className="evra-progress-labeled">{track}<span className="evra-progress-text">{Number.isFinite(shown)?`${shown%100}/100`:'—'}</span></span>:track;
 }
 
-const visibleTarget=name=>[...document.querySelectorAll(`[data-reward-target="${name}"]`)].find(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<window.innerHeight&&r.right>0&&r.left<window.innerWidth;});
+const isVisible=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>0&&r.height>0&&r.bottom>0&&r.top<window.innerHeight&&r.right>0&&r.left<window.innerWidth&&s.display!=='none'&&s.visibility!=='hidden'&&s.opacity!=='0';};
+const visibleTarget=name=>[...document.querySelectorAll(`.ev113-profile [data-reward-target="${name}"], [data-reward-target="${name}"]`)].sort((a,b)=>Number(!!b.closest('.ev113-profile'))-Number(!!a.closest('.ev113-profile'))).find(isVisible);
 const center=el=>{const r=el.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};};
 function Glyph({channel}){return channel==='coin'?<span className="evra-coin"><b>E</b></span>:<span className="evra-bolt"><Zap size={13} fill="currentColor"/></span>;}
 
@@ -109,12 +111,12 @@ function Flight({id,channel,source}){
   return()=>{clearTimeout(launch);clearTimeout(done);};
  },[id,channel,reduced,source]);
  if(!path)return null;
- const {from,to}=path,count=window.innerWidth<600?7:12;
+ const {from,to}=path,count=window.innerWidth<600?5:10;
  return Array.from({length:count},(_,i)=>{
-  const angle=i*2.4,spread=30+(i%4)*14;
-  return <motion.span key={i} className="evra-particle" initial={{x:from.x,y:from.y,scale:.3,opacity:0}}
-   animate={{x:[from.x,from.x+Math.cos(angle)*spread,to.x],y:[from.y,from.y+Math.sin(angle)*spread-25,to.y],scale:[.3,1.15,.55],opacity:[0,1,1,0]}}
-   transition={{duration:.85,delay:i*.022,ease:[.45,0,.2,1],opacity:{duration:.85,delay:i*.022,times:[0,.12,.9,1]}}}><Glyph channel={channel}/></motion.span>;
+  const angle=i*2.4,spread=23+(i%4)*12,arc=(channel==='xp'?-1:1)*(45+(i%4)*15);
+  return <motion.span key={i} className={'evra-particle ev113-flight ev113-flight-'+channel} initial={{x:from.x,y:from.y,scale:.35,opacity:0}}
+   animate={{x:[from.x,from.x+Math.cos(angle)*spread,(from.x+to.x)/2+arc,to.x],y:[from.y,from.y+Math.sin(angle)*spread-22,(from.y+to.y)/2-45,to.y],scale:[.35,1.1,.8,.45],opacity:[0,1,1,0]}}
+   transition={{duration:.94,delay:i*.019,times:[0,.19,.59,1],ease:[.25,.6,.35,1]}}><Glyph channel={channel}/></motion.span>;
  });
 }
 
@@ -130,7 +132,7 @@ function Card({card,waiting}){
  },[complete,card,waiting,channels.length]);
  return <>
   <motion.div className="evra-card" role="status" aria-live="polite" initial={{opacity:0,x:48,scale:.95}} animate={{opacity:1,x:0,scale:1}} exit={{opacity:0,x:32,transition:{duration:.2}}} transition={{type:'spring',stiffness:320,damping:28}}>
-   <div className="evra-head"><CheckCircle2 size={18}/><div><strong>{card.title}</strong><small>{waiting?`Sırada ${waiting} ödül daha`:'İşlem doğrulandı'}</small></div></div>
+   <div className="evra-head"><CheckCircle2 size={18}/><div><strong>{card.title}</strong><small>{waiting?`Sırada ${waiting} ödül daha`:'Ödül hesabına işlendi'}</small></div></div>
    <div className="evra-values">{channels.map(c=><div key={c} className={'evra-value evra-'+c}><span ref={sources[c]}><Glyph channel={c}/></span><b>+{card[c].toLocaleString('tr-TR')}</b><em>{c==='xp'?'XP':'EVORA Coin'}</em></div>)}</div>
   </motion.div>
   {channels.filter(c=>!card.done[c]).map(c=><Flight key={c} id={card.key} channel={c} source={sources[c]}/>)}
@@ -143,7 +145,7 @@ export function RewardAnimationProvider({owner:user,children=null}){
  const pending=q.length>0;
  useEffect(()=>{
   if(!pending)return;
-  const check=()=>setBlocked(!!document.querySelector('.evora-loading--overlay,.evora-celebration,.ev60-celebration-layer'));
+  const check=()=>setBlocked([...document.querySelectorAll('.evora-loading--overlay,.evora-celebration,.ev60-celebration-layer')].some(isVisible));
   check();const t=setInterval(check,250);return()=>clearInterval(t);
  },[pending]);
  const card=blocked?null:q[0];

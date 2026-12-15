@@ -1,3 +1,4 @@
+import './evora-navbar-v116.css';
 import {useBackgroundTasks} from "./EvoraBackgroundTasks";
 import {endUnifiedSession} from "./EvoraUnifiedAuth";
 import { RewardProfile } from "./EvoraRewards";
@@ -6,7 +7,7 @@ import EtsTopNavigation from "./components/EtsTopNavigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
-import { X, Moon, Sun, LogOut, LayoutDashboard, FilePlus2, Files, MapPinned, FolderKanban, ChartNoAxesCombined, Truck, FileSpreadsheet, ImageDown, FileArchive, ReceiptText, LifeBuoy, Command, Search, ChevronLeft, ChevronRight, Layers3, BellRing, ShieldCheck, UserCog } from "./EvoraV91Art";
+import { X, Moon, Sun, LogOut, LayoutDashboard, FilePlus2, Files, MapPinned, FolderKanban, ChartNoAxesCombined, Truck, FileSpreadsheet, ImageDown, FileArchive, ReceiptText, LifeBuoy, Command, Search, ChevronLeft, ChevronRight, Layers3, BellRing, ShieldCheck, UserCog } from "lucide-react";
 import useDarkMode from "./hooks/useDarkMode";
 import useTabStore from "./stores/tabStore";
 import TicketCenter from "./components/TicketCenter";
@@ -215,7 +216,7 @@ export default function TopTabs({pushControl=null}) {
     const logout = async () => { useTabStore.setState({tabs:[],activeTabId:null}); await endUnifiedSession(); navigate("/login"); };
 
     return <>
-        <header className="ets-header" data-permission-scope="global">
+        <header className="ets-header ev116-nav" data-permission-scope="global">
             <div className="ets-header-main">
                 <EtsTopNavigation />
                 <div className="ets-header-actions">

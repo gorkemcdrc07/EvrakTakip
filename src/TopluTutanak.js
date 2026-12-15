@@ -12,6 +12,8 @@ import './TopluTutanak.css';
 import './evora-documents.css';
 import './TopluTutanakV111.css';
 import './TopluTutanakV112.css';
+import './TopluTutanakV115.css';
+import './TopluTutanakV117.css';
 import {evoraToast} from './EvoraFeedback';
 
 import { useNavigate } from "react-router-dom";
@@ -92,12 +94,13 @@ const safeFilePart = (s, maxLen = 60) => {
 
 
 // ---------- 2. ANA BİLEŞEN ----------
-const TopluTutanak = ({tabId}={}) => {
+const TopluTutanak = ({tabId,workspaceId,onWorkspaceStatus}={}) => {
     const navigate = useNavigate();
     const [startDate, setStartDate] = useState(new Date());
     const [endDate, setEndDate] = useState(new Date());
     const [veriler, setVeriler] = useState([]);
     const [loading, setLoading] = useState(false);
+    const [queryInfo,setQueryInfo]=useState(null);
     const [creating, setCreating] = useState(false);        // ✅ WORD ZIP
     const [creatingPdf, setCreatingPdf] = useState(false);  // ✅ PDF ZIP
     const [selectedIds, setSelectedIds] = useState([]);
@@ -106,6 +109,45 @@ const TopluTutanak = ({tabId}={}) => {
     const [pageSize,setPageSize] = useState(()=>{try{const v=localStorage.getItem('evora.tt.pageSize.v111');return ['10','25','50','100','250','500','all'].includes(v)?v:'50';}catch{return '50';}});
     const changePageSize=(e)=>{const v=e.target.value;setPageSize(v);setPage(1);try{localStorage.setItem('evora.tt.pageSize.v111',v);}catch{}tableRef.current?.scrollTo(0,0);};
     const tableRef=useRef(null);
+    // V115: measure the real viewport offset, including the current navbar and tabs.
+    React.useEffect(() => {
+        const table = tableRef.current;
+        const screen = table?.closest('.tt-v115');
+        if (!screen) return;
+        let frame = 0;
+        const measure = () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+                const rect = screen.getBoundingClientRect();
+                if (!screen.isConnected || !screen.getClientRects().length || rect.width === 0) return;
+                const viewport = window.visualViewport;
+                const bottom = viewport ? viewport.offsetTop + viewport.height : document.documentElement.clientHeight;
+                const height = Math.max(1, Math.floor(bottom - Math.max(0, rect.top) - 4));
+                screen.style.setProperty('--tt115-height', `${height}px`);
+                const head = table.querySelector('thead tr:first-child');
+                if (head) screen.style.setProperty('--tt115-head', `${head.getBoundingClientRect().height}px`);
+            });
+        };
+        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+        const observed = [screen, document.querySelector('.ets-header'), table.querySelector('thead tr:first-child'), screen.querySelector('.tt112-toolbar')];
+        observed.forEach(el => { if (el) observer?.observe(el); });
+        window.addEventListener('resize', measure);
+        window.addEventListener('scroll', measure, true);
+        window.visualViewport?.addEventListener('resize', measure);
+        document.addEventListener('visibilitychange', measure);
+        measure();
+        return () => {
+            cancelAnimationFrame(frame);
+            observer?.disconnect();
+            window.removeEventListener('resize', measure);
+            window.removeEventListener('scroll', measure, true);
+            window.visualViewport?.removeEventListener('resize', measure);
+            document.removeEventListener('visibilitychange', measure);
+            screen.style.removeProperty('--tt115-height');
+            screen.style.removeProperty('--tt115-head');
+        };
+    }, []);
+
 
     // ✅ Tablo sütun filtreleri
     const [tableFilters, setTableFilters] = useState({
@@ -146,6 +188,14 @@ const TopluTutanak = ({tabId}={}) => {
     const [vknTotal, setVknTotal] = useState(0);
 
     // Senin filtrelerin (Aynen korundu)
+        React.useEffect(()=>{
+        if(!onWorkspaceStatus)return;
+        onWorkspaceStatus(workspaceId,{
+            busy:loading||vknLoading||creating||creatingPdf,
+            phase:loading?'loading':(vknLoading||creating||creatingPdf)?'working':hata?'error':queryInfo?'ready':'idle',
+            label:queryInfo?.label||'',done:queryInfo?.done||0,total:queryInfo?.total||0,count:veriler.length
+        });
+    },[onWorkspaceStatus,workspaceId,loading,vknLoading,creating,creatingPdf,hata,queryInfo,veriler.length]);
     const isBaseAllowed = (item) => {
         if (DURUM_ENGEL.has(Number(item.TMSDespatchDocumentStatu))) return false;
         const PROJE_ENGEL = ['HASAR İADE', 'AKTÜL', 'KARGO HİZMETİ', 'HGS-YAKIT FATURA İŞLEME'].map(U);
@@ -160,7 +210,8 @@ const TopluTutanak = ({tabId}={}) => {
     const fetchData = async () => {
         if (!startDate || !endDate || startDate > endDate) {evoraToast('warning','Geçerli bir tarih aralığı seçin.');return;}
         if (loading || vknLoading || creating || creatingPdf) return;
-        const bgTask=startBackgroundTask(tabId,'/toplu-tutanak','Toplu Tutanak');
+        const rangeLabel=`${formatDateISO(startDate)} – ${formatDateISO(endDate)}`;
+        const bgTask=startBackgroundTask(tabId,'/toplu-tutanak',`Tutanak · ${rangeLabel}`);
         setLoading(true);
         setHata(null);
         setSelectedIds([]);
@@ -175,6 +226,8 @@ const TopluTutanak = ({tabId}={}) => {
 
         try {
             const ranges = chunkDateRanges(startDate, endDate, 2);
+            setQueryInfo({label:rangeLabel,done:0,total:ranges.length});
+            setVeriler([]);
             const all = [];
 
             for (const { start, end } of ranges) {
@@ -193,7 +246,9 @@ const TopluTutanak = ({tabId}={}) => {
                 };
 
                 const resp = await api.post('/tmsdespatches/getall', body);
-                all.push(...(resp?.data?.Data || []));
+                if(!Array.isArray(resp?.data?.Data)) throw Error('TMS yaniti eksik veya gecersiz');
+                all.push(...resp.data.Data);
+                setQueryInfo(prev=>prev?{...prev,done:prev.done+1}:prev);
             }
 
             const firmaEngellenenler = [
@@ -689,7 +744,7 @@ const TopluTutanak = ({tabId}={}) => {
     };
 
     return (
-        <div className="tt-screen ev45-bulk tt-v111 tt-v112">
+        <div className="tt-screen ev45-bulk tt-v111 tt-v112 tt-v115">
             <div className="tt-wrap">
                 <header className="tt112-heading">
                     <div className="tt112-heading-icon"><FileCheck2 size={23}/></div>
@@ -746,7 +801,7 @@ const TopluTutanak = ({tabId}={}) => {
                                 </div>
                             </div>
 
-                            <div className="tt-table-scroll" ref={tableRef}>
+                            <div className="tt-table-scroll" ref={tableRef} tabIndex={0} role="region" aria-label="Sefer listesi kaydirma alani">
                                 <table className="tt-table">
                                     <thead>
                                         <tr>
@@ -892,7 +947,7 @@ const TopluTutanak = ({tabId}={}) => {
                                     </tbody>
                                 </table>
                             </div>
-                            <footer className="ev45-pager tt-v111-pager"><span>{filteredVeriler.length?pageStart+1:0}–{Math.min(pageStart+effectiveSize,filteredVeriler.length)} / {filteredVeriler.length} kayıt</span><div><button type="button" className="evora-btn" disabled={currentPage<=1} onClick={()=>{setPage(currentPage-1);tableRef.current?.scrollTo(0,0);}} aria-label="Önceki sayfa">‹</button><strong>{currentPage} / {pages}</strong><button type="button" className="evora-btn" disabled={currentPage>=pages} onClick={()=>{setPage(currentPage+1);tableRef.current?.scrollTo(0,0);}} aria-label="Sonraki sayfa">›</button></div><div className="tt-v111-size"><label htmlFor={`tt-page-size-${tabId||'main'}`}>Satır / sayfa</label><select id={`tt-page-size-${tabId||'main'}`} value={pageSize} onChange={changePageSize}>{['10','25','50','100','250','500','all'].map(v=><option key={v} value={v}>{v==='all'?'Tümü':v}</option>)}</select><span>{selectedIds.length} seçili</span></div></footer>
+                            <footer className="ev45-pager tt-v111-pager"><span>{filteredVeriler.length?pageStart+1:0}–{Math.min(pageStart+effectiveSize,filteredVeriler.length)} / {filteredVeriler.length} kayıt</span><div><button type="button" className="evora-btn" disabled={currentPage<=1} onClick={()=>{setPage(currentPage-1);tableRef.current?.scrollTo(0,0);}} aria-label="Önceki sayfa">‹</button><strong>{currentPage} / {pages}</strong><button type="button" className="evora-btn" disabled={currentPage>=pages} onClick={()=>{setPage(currentPage+1);tableRef.current?.scrollTo(0,0);}} aria-label="Sonraki sayfa">›</button></div><div className="tt-v111-size"><label htmlFor={`tt-page-size-${tabId||'main'}-${workspaceId||1}`}>Satır / sayfa</label><select id={`tt-page-size-${tabId||'main'}-${workspaceId||1}`} value={pageSize} onChange={changePageSize}>{['10','25','50','100','250','500','all'].map(v=><option key={v} value={v}>{v==='all'?'Tümü':v}</option>)}</select><span>{selectedIds.length} seçili</span></div></footer>
                         </section>
                     </main>
                 </div>
@@ -904,4 +959,46 @@ const TopluTutanak = ({tabId}={}) => {
     );
 };
 
-export default TopluTutanak;
+// V117: independent, mounted workspaces; switching never resets the query state.
+function TopluTutanakWorkspaces({tabId}={}) {
+    const [spaces,setSpaces]=useState([1]);
+    const [active,setActive]=useState(1);
+    const [statuses,setStatuses]=useState({});
+    const sequence=useRef(1);
+    const onStatus=React.useCallback((id,status)=>{
+        setStatuses(old=>{
+            const before=old[id];
+            if(before && Object.keys(status).every(k=>before[k]===status[k])) return old;
+            return {...old,[id]:status};
+        });
+    },[]);
+    const addSpace=()=>{
+        if(spaces.length>=3)return;
+        const id=++sequence.current;
+        setSpaces(old=>[...old,id]);setActive(id);
+    };
+    const closeSpace=id=>{
+        if(spaces.length<=1||statuses[id]?.busy)return;
+        const remaining=spaces.filter(x=>x!==id);
+        setSpaces(remaining);
+        if(active===id)setActive(remaining[Math.max(0,spaces.indexOf(id)-1)]);
+        setStatuses(old=>{const next={...old};delete next[id];return next;});
+    };
+    const running=spaces.filter(id=>statuses[id]?.busy).length;
+    return <div className="tt117-workspaces">
+        <div className="tt117-strip" aria-label="Bağımsız tutanak sorguları">
+            <div className="tt117-tabs">
+                {spaces.map(id=>{const s=statuses[id]||{};return <div key={id} className={'tt117-tab'+(id===active?' is-active':'')}>
+                    <button type="button" className="tt117-tab-main" aria-pressed={id===active} onClick={()=>setActive(id)} title={s.label||'Yeni tarih sorgusu'}>
+                        <span className={'tt117-dot '+(s.phase||'idle')}/><span className="tt117-tab-copy"><strong>{s.label||`Sorgu ${id}`}</strong><small>{s.phase==='loading'?`${s.done||0}/${s.total||'…'} aralık çekildi`:s.phase==='working'?'İşlem devam ediyor':s.phase==='error'?'Sorgu başarısız':s.phase==='ready'?`${s.count||0} sefer · Hazır`:'Tarih seç ve sorgula'}</small></span>
+                    </button>
+                    {spaces.length>1&&<button type="button" className="tt117-close" onClick={()=>closeSpace(id)} disabled={!!s.busy} aria-label={`Sorgu ${id} kapat`} title={s.busy?'İşlem devam ediyor':'Sorguyu kapat'}>×</button>}
+                </div>})}
+                <button type="button" className="tt117-add" disabled={spaces.length>=3} onClick={addSpace} title="En fazla 3 bağımsız sorgu">＋ Yeni sorgu</button>
+            </div>
+            <span className="tt117-running" role="status">{running?`${running} işlem sürüyor`:'Çoklu sorgu'} · {spaces.length}/3</span>
+        </div>
+        {spaces.map(id=><div key={id} className="tt117-pane" hidden={id!==active}><TopluTutanak tabId={tabId} workspaceId={id} onWorkspaceStatus={onStatus}/></div>)}
+    </div>;
+}
+export default TopluTutanakWorkspaces;
