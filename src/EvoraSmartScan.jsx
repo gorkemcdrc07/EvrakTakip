@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ScanLine,ChevronDown,CheckCircle2,AlertTriangle,Upload,RefreshCw} from 'lucide-react';
-import {scanRows,scanProjects} from './EvoraSmartScanModel.mjs';
+import {scanRows,draftProjects} from './EvoraSmartScanModel.mjs';
 import './evora-smartscan.css';
 const API='http://127.0.0.1:8765';
 const memoryKey=()=> 'evora.smartscan.project.v2:'+String(localStorage.getItem('username')||'unknown');
@@ -9,9 +9,9 @@ const getKey=()=>{try{return sessionStorage.getItem('evora.smartscan.key')||'';}
 export default function EvoraSmartScan({projects,onApply,disabled}) {
  const [open,setOpen]=useState(false),[key,setKey]=useState(getKey),[devices,setDevices]=useState([]),[device,setDevice]=useState('');
  const [connected,setConnected]=useState(false),[busy,setBusy]=useState(false),[progress,setProgress]=useState(null),[error,setError]=useState('');
- const [report,setReport]=useState(null),[rows,setRows]=useState([]);
- const fileRef=useRef(null),jsonRef=useRef(null),active=useRef(true),busyRef=useRef(false),projectsRef=useRef(projects);
- useEffect(()=>{projectsRef.current=projects;},[projects]);
+ const [report,setReport]=useState(null),[rows,setRows]=useState([]),[applied,setApplied]=useState(null);
+ const fileRef=useRef(null),jsonRef=useRef(null),active=useRef(true),busyRef=useRef(false),projectsRef=useRef(projects),applyRef=useRef(onApply);
+ projectsRef.current=projects;applyRef.current=onApply;
  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
  const request=async(path,options={})=>{
   const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),40000);
@@ -23,15 +23,21 @@ export default function EvoraSmartScan({projects,onApply,disabled}) {
   } catch(e){if(e.name==='AbortError'||e instanceof TypeError)throw Error('Yerel SmartScan servisine erişilemiyor. BASLAT.cmd ve tarayıcı izinlerini kontrol edin.');throw e;}
   finally{clearTimeout(timeout);}
  };
+ const sync=(next,automatic=true)=>{
+  const draft=draftProjects(next,projectsRef.current);
+  const mark=()=>{if(active.current)setApplied({total:draft.total,pending:draft.pending});};
+  const handled=applyRef.current(draft.rows,{automatic,onApplied:mark});
+  if(handled!==true&&handled!=='confirm')setApplied(false);
+ };
  const acceptReport=data=>{
   const next=scanRows(data,projectsRef.current,memory());
-  setReport(data);setRows(next);setError('');
+  setReport(data);setRows(next);setError('');sync(next);
  };
  const connect=async()=>{
   if(busyRef.current||!key.trim())return;
   busyRef.current=true;setBusy(true);setError('');
   try {
-   await request('/v1/health');setConnected(true);
+   const health=await request('/v1/health');if(health.version!=='4.0')throw Error('Eski SmartScan servisi çalışıyor. BASLAT.cmd penceresini Ctrl+C ile kapatıp V4 sürümünü tekrar başlatın.');setConnected(true);
    try{sessionStorage.setItem('evora.smartscan.key',key.trim());}catch(_){}
    try{const data=await request('/v1/devices');setDevices(data.devices);setDevice(old=>data.devices.includes(old)?old:data.devices[0]||'');}
    catch(e){setDevices([]);setDevice('');setError(e.message+' PDF yükleme yine kullanılabilir.');}
@@ -40,7 +46,7 @@ export default function EvoraSmartScan({projects,onApply,disabled}) {
  };
  const run=async(path,body,contentType)=>{
   if(busyRef.current||disabled||!connected)return;
-  busyRef.current=true;setBusy(true);setError('');setReport(null);setRows([]);setProgress({message:'İşlem başlatılıyor.',current:0,total:0});
+  busyRef.current=true;setBusy(true);setError('');setProgress({message:'İşlem başlatılıyor.',current:0,total:0});
   try{
    const job=await request(path,{method:'POST',body,headers:{'Content-Type':contentType}});
    while(active.current){
@@ -56,24 +62,25 @@ export default function EvoraSmartScan({projects,onApply,disabled}) {
  const readJson=async e=>{
   const file=e.target.files?.[0];e.target.value='';if(!file)return;
   if(file.size>15*1024*1024){setError('JSON dosyası çok büyük.');return;}
-  try{setReport(null);setRows([]);acceptReport(JSON.parse(await file.text()));setProgress(null);}catch(err){setError(err.message);}
+  try{const data=JSON.parse(await file.text());if(active.current){acceptReport(data);setProgress(null);}}catch(err){if(active.current)setError(err.message);}
  };
- const edit=(id,change)=>setRows(prev=>prev.map(r=>r.id===id?{...r,...change}:r));
- const apply=()=>{
-  try {
-   const result=scanProjects(rows,projects);
-   const prior=memory();
-   // Store only user-confirmed VKN/project links; not PDF or QR contents.
-   for(const r of rows)if(/^\d{10,11}$/.test(r.vkn)&&r.project&&Number(r.count)>0)prior[r.vkn]=r.project;
+ const edit=(id,change)=>{
+  const next=rows.map(r=>r.id===id?{...r,...change}:r);
+  setRows(next);
+  const r=next.find(r=>r.id===id);
+  if(Object.hasOwn(change,'project')&&r&&/^\d{10,11}$/.test(r.vkn)){
+   const prior=memory();if(change.project)prior[r.vkn]=change.project;else delete prior[r.vkn];
    try{localStorage.setItem(memoryKey(),JSON.stringify(prior));}catch(_){}
-   onApply(result);
-  }catch(e){setError(e.message);}
+  }
+  sync(next);
  };
- const canApply=!disabled&&!busy&&rows.length>0&&rows.every(r=>r.approved&&String(r.count).trim()&&Number.isSafeInteger(Number(r.count))&&Number(r.count)>=0&&Number(r.count)<=r.unique&&(Number(r.count)===0||projects.some(p=>String(p.id)===r.project)))&&rows.some(r=>Number(r.count)>0);
+ const draft=draftProjects(rows,projects);
+ const apply=()=>{try{sync(rows,false);}catch(e){setError(e.message);}};
+ const canApply=!disabled&&!busy&&rows.length>0;
  return <section className="ess-panel">
   <button type="button" className="ess-toggle" onClick={()=>setOpen(v=>!v)} aria-expanded={open}>
-   <span className="ess-mark"><ScanLine size={21}/></span><span className="ess-toggle-title"><strong>Akıllı Tarama</strong><small>İrsaliyeleri oku, projelere göre seferleri say</small></span>
-   <span className="ess-pill">{busy?'İşleniyor':connected?'Bağlı':'SmartScan'}</span><ChevronDown size={19} className={open?'ess-up':''}/>
+   <span className="ess-mark"><ScanLine size={21}/></span><span className="ess-toggle-title"><strong>Akıllı Tarama</strong><small>İrsaliyeleri tara, projeleri ve sefer adetlerini otomatik doldur</small></span>
+   <span className="ess-pill">{busy?'İşleniyor':connected?'V4 Bağlı':'SmartScan V4'}</span><ChevronDown size={19} className={open?'ess-up':''}/>
   </button>
   {open&&<div className="ess-body">
    <div className="ess-controls">
@@ -96,13 +103,13 @@ export default function EvoraSmartScan({projects,onApply,disabled}) {
      <div><small>Önerilen sefer</small><strong>{rows.reduce((n,r)=>n+r.suggested,0)}</strong></div>
     </div>
     <div className="ess-table">
-     <div className="ess-row ess-head"><span>Müşteri / VKN</span><span>EVORA projesi</span><span>Sefer adedi</span><span>Onay</span></div>
+     <div className="ess-row ess-head"><span>Müşteri / VKN</span><span>EVORA projesi</span><span>Sefer adedi</span><span>Eşleşme</span></div>
      {rows.map(r=><div className="ess-entry" key={r.id}>
       <div className="ess-row">
-       <div><strong>{r.name}</strong><small>{r.vkn||'VKN okunamadı'} · {r.unique} belge</small><small className={r.review.length||r.suggested?'ess-review':''}>{r.confirmed} kesin · {r.suggested} öneri{r.review.length?' · '+r.review.length+' kontrol':''}</small></div>
-       <select aria-label={r.name+' projesi'} className="evora-field" value={r.project} onChange={e=>edit(r.id,{project:e.target.value,approved:false})}><option value="">Proje seçin</option>{projects.map(p=><option key={p.id} value={String(p.id)}>{p.proje}</option>)}</select>
-       <input aria-label={r.name+' sefer adedi'} className="evora-field" type="number" min="0" max={r.unique} step="1" placeholder="Adet girin" value={r.count} onChange={e=>edit(r.id,{count:e.target.value,approved:false})}/>
-       <label className="ess-check"><input type="checkbox" checked={r.approved} onChange={e=>edit(r.id,{approved:e.target.checked})}/> Kontrol ettim</label>
+       <div><strong>{r.name}</strong>{r.hint&&r.name==='TANIMSIZ'&&<small title={r.hint}>Belgedeki unvan: {r.hint}</small>}<small>{r.vkn||'VKN okunamadı'} · {r.unique} belge</small><small className={r.review.length||r.suggested?'ess-review':''}>{r.confirmed} kesin · {r.suggested} öneri{r.review.length?' · '+r.review.length+' kontrol':''}</small></div>
+       <select aria-label={r.name+' projesi'} className="evora-field" value={r.project} disabled={busy||disabled} onChange={e=>edit(r.id,{project:e.target.value,match:'Elle seçildi'})}><option value="">Proje seçin</option>{projects.map(p=><option key={p.id} value={String(p.id)}>{p.proje}</option>)}</select>
+       <input aria-label={r.name+' sefer adedi'} className="evora-field" type="number" min="0" max={r.unique} step="1" placeholder="Adet girin" value={r.count} disabled={busy||disabled} onChange={e=>edit(r.id,{count:e.target.value})}/>
+       <span className={'ess-match '+(r.project&&String(r.count).trim()!==''?'ess-ok':'ess-review')}>{r.project&&String(r.count).trim()!==''?<CheckCircle2 size={15}/>:<AlertTriangle size={15}/>} {r.match}{r.review.length&&String(r.count).trim()===''?' · Adet gerekli':''}</span>
       </div>
       <details><summary>Sayfa ve sefer grupları</summary>
        {r.groups.map((g,i)=><div key={i} className="ess-detail"><strong>{g.status==='confirmed'?'Kesin':'Öneri'} · {g.key}</strong><span>Sayfa: {g.pages.join(', ')}</span></div>)}
@@ -111,7 +118,7 @@ export default function EvoraSmartScan({projects,onApply,disabled}) {
       </details>
      </div>)}
     </div>
-    <div className="ess-footer"><span>Aktarılacak: <strong>{rows.reduce((n,r)=>n+(Number(r.count)||0),0)}</strong> sefer · Kayıt henüz yapılmaz.</span><button type="button" className="evora-btn evora-btn--primary" disabled={!canApply} onClick={apply}><CheckCircle2 size={16}/>Projeler alanına aktar</button></div>
+    <div className="ess-footer"><span>{applied?<><strong>{applied.total} sefer</strong> Projeler alanına otomatik yazıldı.</>:applied===false?'Mevcut proje taslağı korunuyor. Aktarmak için butonu kullanın.':'Sonuç hazır.'} {draft.pending>0&&<span className="ess-review">{draft.pending} müşteri satırı kontrol bekliyor. Adet 0 yalnızca bu satırı hariç tutmak içindir.</span>} Kayıt henüz yapılmadı.</span><button type="button" className="evora-btn evora-btn--primary" disabled={!canApply} onClick={apply}><CheckCircle2 size={16}/>{applied?'Projeleri tekrar aktar':'Projeler alanına aktar'}</button></div>
    </>}
   </div>}
  </section>;
