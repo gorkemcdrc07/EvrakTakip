@@ -20,5 +20,5 @@ export function coinCargoError(e){const m=String(e?.message||'');
  return 'Güvenli kayıt sonucu doğrulanamadı. SQL kurulumunu ve hesabını kontrol et; aynı formu tekrar dene.';
 }
 
-export function documentReceipt(data){if(!data||typeof data.document_id!=='string'||!data.document_id||![0,5].includes(data.coin)||typeof data.replayed!=='boolean')throw Error('Evrak yanıtı doğrulanamadı. Aynı formu tekrar kaydet.');return data;}
+export function documentReceipt(data){if(!data||typeof data.document_id!=='string'||!data.document_id||!Number.isSafeInteger(data.coin)||data.coin<0||data.coin>500||typeof data.replayed!=='boolean')throw Error('Evrak yanıtı doğrulanamadı. Aynı formu tekrar kaydet.');return data;}
 export const coinAwardText=r=>!r?'':r.replayed?' · Önceki kayıt doğrulandı':r.coin?` · +${r.coin} EC`:' · Günlük Coin sınırına ulaşıldı';

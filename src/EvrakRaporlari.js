@@ -1,3 +1,4 @@
+import {awardCompletedOperation,operationOwner} from './EvoraOperationRewardsV130';
 import {startBackgroundTask} from './EvoraBackgroundTasks';
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
@@ -81,6 +82,7 @@ export default function EvrakRaporlari({tabId}={}) {
   const [selectedStatus, setSelectedStatus] = useState("");
 
   const load = async (notify=false) => {
+    const rewardOwner=operationOwner();
     const bgTask=startBackgroundTask(tabId,'/evrak-raporlari','Evrak Raporları');
         try {
       setLoading(true); setError("");
@@ -95,7 +97,7 @@ export default function EvrakRaporlari({tabId}={}) {
       (locRes.data || []).forEach(l => lm[l.id] = l.lokasyon);
       const pk = {}, pn = {};
       (projectRes.data || []).forEach(p => { const key = canonicalProjectName(p.proje); pk[p.id] = key; if (!pn[key]) pn[key]=(p.proje||"").trim(); });
-      setEvraklar(evrakData); setLokasyonlar(lm); setProjeKeyById(pk); setProjeNameByKey(pn); if(!bgTask.finish("success",`${fmt(evrakData.length)} evrak yüklendi.`)&&notify)evoraToast("success",`${fmt(evrakData.length)} evrak yüklendi.`);
+      setEvraklar(evrakData); setLokasyonlar(lm); setProjeKeyById(pk); setProjeNameByKey(pn); if(evrakData.length)void awardCompletedOperation('document_report',['evrak-full-report'],evrakData.length,rewardOwner); if(!bgTask.finish("success",`${fmt(evrakData.length)} evrak yüklendi.`)&&notify)evoraToast("success",`${fmt(evrakData.length)} evrak yüklendi.`);
     } catch (e) {
       console.error(e); setError("Rapor verileri yüklenirken bir sorun oluştu."); if(!bgTask.finish("error","Rapor verileri yüklenemedi."))evoraToast("error","Rapor verileri yüklenemedi.");
     } finally { setLoading(false); }

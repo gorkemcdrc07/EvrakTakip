@@ -1,0 +1,12 @@
+/* Only the Evrak edit dialog is affected. */
+.ev41-dialog{position:relative}
+.ev41-dialog .ev119-choice{position:relative;min-width:0;width:100%}
+.ev41-dialog .ev119-input{width:100%;padding-right:25px!important;text-overflow:ellipsis;cursor:text}
+.ev41-dialog .ev119-chevron{position:absolute;right:7px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--ev-muted,#94a3b8)}
+.ev41-dialog .ev119-input[aria-expanded=true]{border-color:var(--ev-blue,#397ae6)!important;box-shadow:0 0 0 2px #397ae62b!important}
+.ev41-dialog .ev119-options{position:absolute;z-index:60;overflow-y:auto;overscroll-behavior:contain;background:var(--ev-surface,#182638);color:var(--ev-text,#e6eefb);border:1px solid var(--ev-line,#40516b);border-radius:10px;box-shadow:0 12px 32px #0005;padding:5px;font-size:13px;scrollbar-width:thin}
+.ev41-dialog .ev119-option{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:34px;padding:8px 10px;border-radius:6px;cursor:pointer;overflow-wrap:anywhere;line-height:1.35}
+.ev41-dialog .ev119-option svg{flex:none;color:var(--ev-blue,#65a6ff)}
+.ev41-dialog .ev119-option:hover,.ev41-dialog .ev119-option[data-highlight=true]{background:var(--ev-soft,#2a3d57);color:var(--ev-text,#e6eefb)}
+.ev41-dialog .ev119-option[aria-selected=true]{font-weight:650;color:var(--ev-blue,#65a6ff)}
+.ev41-dialog .ev119-empty{padding:12px;color:var(--ev-muted,#94a3b8)}

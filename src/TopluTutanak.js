@@ -1,3 +1,5 @@
+import {awardCompletedOperation,operationOwner} from './EvoraOperationRewardsV130';
+import {operationTripKey} from './EvoraOperationRewardModelV130.mjs';
 import {startBackgroundTask} from './EvoraBackgroundTasks';
 import React, { useState, useRef } from 'react';
 import api from './apiClient';
@@ -566,6 +568,7 @@ const TopluTutanak = ({tabId,workspaceId,onWorkspaceStatus}={}) => {
 
     // ✅ TOPLU WORD (MEVCUT)
     const handleBulkDownload = async () => {
+        const rewardOwner=operationOwner();
         if (selectedIds.length === 0) return;
         setCreating(true);
         const zip = new JSZip();
@@ -585,6 +588,7 @@ const TopluTutanak = ({tabId,workspaceId,onWorkspaceStatus}={}) => {
 
             const zipContent = await zip.generateAsync({ type: "blob" });
             saveAs(zipContent, `Tutanaklar_${Date.now()}.zip`);
+            void awardCompletedOperation('bulk_minutes',selectedRows.map(row=>operationTripKey(row.DocumentNo||row.TMSDespatchId)),0,rewardOwner);
             evoraToast("success", `${selectedRows.length} sefer için Word arşivi oluşturuldu.`);
         } catch (error) {
             console.error(error);
@@ -596,6 +600,7 @@ const TopluTutanak = ({tabId,workspaceId,onWorkspaceStatus}={}) => {
 
     // ✅ TOPLU PDF (ALT BARDA WORD'UN YANINA)
     const handleBulkPdfDownload = async () => {
+        const rewardOwner=operationOwner();
         if (selectedIds.length === 0) return;
         setCreatingPdf(true);
 
@@ -617,6 +622,7 @@ const TopluTutanak = ({tabId,workspaceId,onWorkspaceStatus}={}) => {
 
             const zipContent = await zip.generateAsync({ type: "blob" });
             saveAs(zipContent, `Tutanaklar_PDF_${Date.now()}.zip`);
+            void awardCompletedOperation('bulk_minutes',selectedRows.map(row=>operationTripKey(row.DocumentNo||row.TMSDespatchId)),0,rewardOwner);
             evoraToast("success", `${selectedRows.length} sefer için PDF arşivi oluşturuldu.`);
         } catch (e) {
             console.error(e);
@@ -627,6 +633,7 @@ const TopluTutanak = ({tabId,workspaceId,onWorkspaceStatus}={}) => {
     };
 
     const handleExcelExport = () => {
+        const rewardOwner=operationOwner();
       try {
         const rows = (selectedIds.length > 0
             ? veriler.filter(v => selectedIds.includes(v.TMSDespatchId))
@@ -690,6 +697,7 @@ const TopluTutanak = ({tabId,workspaceId,onWorkspaceStatus}={}) => {
         )}_${rows.length}_satir.xlsx`;
 
         XLSX.writeFile(wb, fileName);
+        void awardCompletedOperation('bulk_minutes',rows.map(row=>operationTripKey(row.DocumentNo||row.TMSDespatchId)),0,rewardOwner);
         evoraToast("success", `${rows.length} satırlık Excel oluşturuldu.`);
       } catch(error) {console.error(error);evoraToast("error","Excel çıktısı oluşturulamadı.");}
     };

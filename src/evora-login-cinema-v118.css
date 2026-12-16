@@ -1,0 +1,30 @@
+/* Login only; original EVORA form and theme variables remain intact. */
+.ev118-shell{position:relative;isolation:isolate;min-height:100vh;min-height:100dvh;background:radial-gradient(1000px 700px at 50% 45%,#14224a,#070d1c 75%)}
+.ev118-canvas{position:fixed;inset:0;display:block;width:100%;height:100%;pointer-events:none;z-index:0}
+.ev118-content{position:relative;z-index:1;min-height:100vh;min-height:100dvh;transition:opacity 1.1s ease}
+.ev118-playing .ev118-content{visibility:hidden;opacity:0;pointer-events:none}
+.ev118-ready .ev118-content{visibility:visible;opacity:1}
+.ev118-skip{position:fixed;right:clamp(16px,4vw,42px);bottom:clamp(16px,4vh,36px);z-index:3;display:inline-flex;align-items:center;gap:12px;padding:11px 16px;background:#101c36cc;border:1px solid #7ba6ff55;border-radius:24px;color:#e3edff;font:600 13px Inter,system-ui,sans-serif;cursor:pointer;backdrop-filter:blur(8px)}
+.ev118-skip:hover,.ev118-skip:focus-visible{background:#234173;outline:2px solid #7dd3fc;outline-offset:3px}
+.ev118-shell .evora28-login{background:radial-gradient(ellipse at center,#f5f8fbe8,#f1f5f9f5 75%);overflow:visible}
+.ev118-shell .evora28-login[data-theme=dark]{background:radial-gradient(ellipse at center,#060c1c88,#060c1ce8 78%)}
+.ev118-shell .evora28-ambient{display:none}
+.ev118-shell .evora28-main{grid-template-columns:minmax(0,1fr)!important;justify-items:center;gap:18px!important;width:min(440px,calc(100% - 36px))!important;padding:16px 0 28px!important;max-width:440px!important;align-content:center}
+.ev118-shell .evora28-story{display:flex;justify-content:center;align-items:center;max-width:420px;animation:none}
+.ev118-shell .evora28-story-copy{display:none}
+.ev118-shell .evora28-story .evora-lockup--hero{flex-direction:row;align-items:center;gap:10px}
+.ev118-shell .evora28-story .evora-symbol{width:64px!important;margin:0!important}
+.ev118-shell .evora28-story .evora-word{font-size:42px!important;margin:0!important}
+.ev118-shell .evora28-auth{width:100%;max-width:420px!important;padding:24px 26px!important;border:1px solid var(--line)!important;border-radius:22px!important;background:var(--field)!important;box-shadow:0 24px 70px #050b2540!important;backdrop-filter:blur(14px);animation:none}
+.ev118-shell .evora28-login[data-theme=dark] .evora28-auth{background:#101c36dd!important;border-color:#7da9ff44!important;box-shadow:0 0 64px #3b82f630,0 30px 70px #0006!important}
+.ev118-shell .evora28-auth h1{font-size:29px!important;margin-bottom:6px}
+.ev118-shell .evora28-subtitle{font-size:14px;margin-bottom:20px}
+.ev118-shell .evora28-form{gap:15px}
+.ev118-shell .evora28-field{min-height:48px}
+.ev118-shell .evora28-field input{height:46px;font-size:14px}
+.ev118-shell .evora28-submit{min-height:48px;background:linear-gradient(135deg,#2563eb,#0891b2);position:relative;overflow:hidden}
+.ev118-shell .evora28-help{margin-top:16px;font-size:12px}
+.ev118-shell .evora28-remember{font-size:12px}
+.ev118-shell .evora28-header,.ev118-shell .evora28-footer{padding-block:14px}
+@media(max-width:480px){.ev118-shell .evora28-auth{padding:20px!important}.ev118-shell .evora28-main{gap:12px!important}.ev118-shell .evora28-header-label{letter-spacing:0}.ev118-shell .evora28-story .evora-word{font-size:34px!important}.ev118-shell .evora28-story .evora-symbol{width:50px!important}}
+@media(prefers-reduced-motion:reduce){.ev118-content{transition:none}}

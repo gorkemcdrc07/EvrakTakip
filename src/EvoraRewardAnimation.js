@@ -45,7 +45,7 @@ export function rewardFromSnapshot(old,next){
  let left=next.xp-old.xp;
  const known=new Set(old.activity.map(r=>r.id));
  next.activity.filter(r=>r.created&&!known.has(r.id)&&Date.now()-Date.parse(r.at)<300000).forEach(r=>{
-  const xp=Math.min(10,left);if(xp<=0)return;left-=xp;
+  const xp=Math.min(amount(r.xp??10),left);if(xp<=0)return;left-=xp;
   const doc=r.entityType==='evraklar',cargo=r.entityType==='kargo_bilgileri';
   const ref=doc&&r.entityId?'evrak-v69:'+r.entityId:cargo&&r.entityId?'cargo-v64:'+r.entityId:r.coinReference||'log:'+r.id;
   triggerReward({verified:true,id:'log:'+r.id,ref,kind:doc?'document':cargo?'cargo':'other',title:r.action,xp});

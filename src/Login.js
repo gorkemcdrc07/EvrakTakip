@@ -1,3 +1,4 @@
+import EvoraLoginCinema from './EvoraLoginCinema';
 import { fetchUserAccess, firstAllowedScreen } from "./services/permissionService";
 import useTabStore from "./stores/tabStore";
 import { EvoraLoading, evoraToast } from "./EvoraFeedback";
@@ -94,6 +95,7 @@ export default function Login() {
 
 
     return (
+        <EvoraLoginCinema>
         <div className="evora28-login" data-theme={darkMode ? "dark" : "light"}>
             <div className="evora28-ambient" aria-hidden="true"><svg className="evora28-routes" viewBox="0 0 1200 650" fill="none"><g stroke="currentColor" strokeWidth="1.1">{Array.from({length:7},(_,i)=><path key={i} d={`M-70 ${480+i*24} C300 ${80+i*28} 550 ${710+i*9} 1280 ${40+i*32}`}/>)}</g></svg></div>
             <DemoModeBanner />
@@ -123,5 +125,6 @@ export default function Login() {
             {loading && <EvoraLoading message="Oturum açılıyor…" detail="Hesap ve yetki bilgileri kontrol ediliyor." />}
             <footer className="evora28-footer"><span>© {new Date().getFullYear()} Odak Lojistik</span><span>EVORA · Kurumsal kullanım</span></footer>
         </div>
+        </EvoraLoginCinema>
     );
 }
