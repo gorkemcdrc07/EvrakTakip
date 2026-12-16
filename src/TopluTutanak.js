@@ -28,8 +28,8 @@ import { saveAs } from 'file-saver';
 import JSZip from 'jszip';
 import * as XLSX from "xlsx";
 
-// ❌ SABİT IMPORTU KALDIRDIK (SSR/Next vb. + boş PDF sorunları)
-// import html2pdf from 'html2pdf.js';
+import tutanakRegularFont from './assets/tutanak-fonts/LiberationSans-Regular.ttf';
+import tutanakBoldFont from './assets/tutanak-fonts/LiberationSans-Bold.ttf';
 
 
 // ---------- 1. YARDIMCI FONKSİYONLAR & SABİTLER ----------
@@ -514,58 +514,6 @@ const TopluTutanak = ({tabId,workspaceId,onWorkspaceStatus}={}) => {
 </html>`;
     };
 
-    // ✅ HTML string -> PDF Blob (iframe render + dynamic import) + ✅ margin fix
-    const htmlToPdfBlob = async (htmlString, fileName = 'tutanak.pdf') => {
-        const html2pdf = (await import('html2pdf.js')).default;
-
-        const iframe = document.createElement('iframe');
-        iframe.style.position = 'fixed';
-        iframe.style.right = '0';
-        iframe.style.bottom = '0';
-        iframe.style.width = '1px';
-        iframe.style.height = '1px';
-        iframe.style.opacity = '0.01'; // ✅ hidden değil (render alsın)
-        iframe.style.pointerEvents = 'none';
-        iframe.style.border = '0';
-        iframe.setAttribute('aria-hidden', 'true');
-
-        document.body.appendChild(iframe);
-
-        try {
-            const doc = iframe.contentDocument || iframe.contentWindow.document;
-            doc.open();
-            doc.write(htmlString);
-            doc.close();
-
-            // ✅ render/font otursun
-            await new Promise((r) => setTimeout(r, 250));
-
-            const body = doc.body;
-
-            const opt = {
-                // ✅ alt margin büyütüldü => “Kaşe/İmza” kırpılmasın
-                margin: [10, 10, 20, 10],
-                filename: fileName,
-                image: { type: 'jpeg', quality: 0.98 },
-                html2canvas: {
-                    scale: 2,
-                    useCORS: true,
-                    backgroundColor: '#ffffff',
-                    logging: false,
-                    windowWidth: body.scrollWidth,
-                    windowHeight: body.scrollHeight,
-                },
-                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-                pagebreak: { mode: ['css', 'legacy'] },
-            };
-
-            const pdf = await html2pdf().set(opt).from(body).toPdf().get('pdf');
-            return pdf.output('blob');
-        } finally {
-            document.body.removeChild(iframe);
-        }
-    };
-
     // ✅ TOPLU WORD (MEVCUT)
     const handleBulkDownload = async () => {
         const rewardOwner=operationOwner();
@@ -608,16 +556,37 @@ const TopluTutanak = ({tabId,workspaceId,onWorkspaceStatus}={}) => {
             const zip = new JSZip();
             const selectedRows = veriler.filter(v => selectedIds.includes(v.TMSDespatchId));
 
-            for (const row of selectedRows) {
+            if (!selectedRows.length) {
+                evoraToast("warning", "PDF için seçili kayıt bulunamadı.");
+                return;
+            }
+
+            const { createTutanakPdfRenderer } = await import('./EvoraTutanakPdf.mjs');
+            const renderPdf = await createTutanakPdfRenderer({
+                regularUrl: tutanakRegularFont,
+                boldUrl: tutanakBoldFont,
+            });
+            const usedNames = new Set();
+
+            for (const [index, row] of selectedRows.entries()) {
                 const tedarikci = safeFilePart(row.SupplierCurrentAccountFullTitle, 50);
                 const sefer = safeFilePart(row.DocumentNo, 30);
                 const plaka = safeFilePart((row.PlateNumber || '').replace(/\s/g, ''), 20);
 
-                const fileName = `${tedarikci}_${sefer}_${plaka}_Tutanak.pdf`;
-                const html = generateTutanakHTML(row);
+                const base = `${tedarikci}_${sefer}_${plaka}_Tutanak`;
+                let fileName = `${base}.pdf`;
+                let suffix = 2;
+                while (usedNames.has(fileName.toLocaleLowerCase('en-US'))) {
+                    fileName = `${base}_${suffix++}.pdf`;
+                }
+                usedNames.add(fileName.toLocaleLowerCase('en-US'));
 
-                const pdfBlob = await htmlToPdfBlob(html, fileName);
+                const pdfBlob = renderPdf(generateTutanakHTML(row));
                 zip.file(fileName, pdfBlob);
+                // With many selected trips, allow the UI to repaint periodically.
+                if ((index + 1) % 5 === 0) {
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                }
             }
 
             const zipContent = await zip.generateAsync({ type: "blob" });
