@@ -1,0 +1,5 @@
+{
+  "7340632800": {"name":"REKA OIL","rule":"plate_date","prefix":"MML"},
+  "5630626373": {"name":"KİPAŞ KAĞIT","rule":"plate_date","prefix":"BZ0"},
+  "0910010625": {"name":"DİLEXA","rule":"transport","prefix":"DX0"}
+}

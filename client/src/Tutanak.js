@@ -1,3 +1,5 @@
+import {awardCompletedOperation,operationOwner} from './EvoraOperationRewardsV130';
+import {operationTripKey} from './EvoraOperationRewardModelV130.mjs';
 import React, { useRef, useState } from "react";
 import { saveAs } from "file-saver";
 import * as XLSX from "xlsx";
@@ -25,11 +27,13 @@ export default function Tutanak() {
 
     const [busy, setBusy] = useState("");
     const run = async (label, task, success) => {
+        const rewardOwner=operationOwner();
         if (busy) return;
         setBusy(label);
         try {
             await new Promise(resolve => setTimeout(resolve, 50));
             await task();
+            if(success&&String(form.seferNo||'').trim())void awardCompletedOperation('minutes',String(form.seferNo).split(/[\r\n,;]+/).map(operationTripKey).filter(Boolean),0,rewardOwner);
             if (success) evoraToast('success', success);
         } catch (error) {
             console.error(error);

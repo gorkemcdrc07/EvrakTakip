@@ -1,7 +1,11 @@
+import EvoraWinterV127 from "./EvoraWinterV127";
+import './evora-navbar-v116.css';
+import {useBackgroundTasks} from "./EvoraBackgroundTasks";
 import {endUnifiedSession} from "./EvoraUnifiedAuth";
 import { RewardProfile } from "./EvoraRewards";
 import { usePermissions } from "./permissions/PermissionContext";
 import EtsTopNavigation from "./components/EtsTopNavigation";
+import CommandCenter from "./evora-intelligence/CommandCenter"; // EVORA_INTELLIGENCE_V1
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
@@ -19,7 +23,7 @@ import { supabase } from "./supabaseClient";
 
 const tabIcons = { "/anasayfa": LayoutDashboard, "/evrak-ekle": FilePlus2, "/toplu-evraklar": Files, "/lokasyonlar": MapPinned, "/projeler": FolderKanban, "/evrak-raporlari": ChartNoAxesCombined, "/raporlar": ChartNoAxesCombined, "/kargo-bilgisi-ekle": Truck, "/tum-kargo-bilgileri": Truck, "/ExcelDonusum": FileSpreadsheet, "/jpg-to-pdf": ImageDown, "/pdf-sikistirma": FileArchive, "/tahakkuk": ReceiptText, "/ticket-yonetimi": ShieldCheck, "/yonetim-paneli": UserCog };
 
-export default function TopTabs() {
+export default function TopTabs({pushControl=null}) {
     const navigate = useNavigate();
     const {canAccessScreen}=usePermissions();
     const [darkMode, setDarkMode] = useDarkMode();
@@ -29,7 +33,6 @@ export default function TopTabs() {
     const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
     const [unreadNotifications, setUnreadNotifications] = useState(0);
     const [quickOpen, setQuickOpen] = useState(false);
-    const [quickQuery, setQuickQuery] = useState("");
     const [scrollState, setScrollState] = useState({ left: false, right: false });
     const [newTicketCount, setNewTicketCount] = useState(0);
     const [ticketToast, setTicketToast] = useState(false);
@@ -41,15 +44,13 @@ export default function TopTabs() {
     const allTabs = useTabStore((s) => s.tabs);
     const tabs = useMemo(()=>allTabs.filter(t=>canAccessScreen(t.path)),[allTabs,canAccessScreen]);
     const activeTabId = useTabStore((s) => s.activeTabId);
+    const backgroundJobs=useBackgroundTasks(s=>s.running);
     const setActiveTab = useTabStore((s) => s.setActiveTab);
     const openTab = useTabStore((s) => s.openTab);
     const closeTab = useTabStore((s) => s.closeTab);
     const name = localStorage.getItem("ad") || "Kullanıcı";
     const ticketAdmin = isTicketAdmin();
-    const filteredTabs = useMemo(() => {
-        const needle = quickQuery.trim().toLocaleLowerCase("tr-TR");
-        return needle ? tabs.filter((tab) => tab.title.toLocaleLowerCase("tr-TR").includes(needle)) : tabs;
-    }, [quickQuery, tabs]);
+
 
     useEffect(() => {
         if (!ticketAdmin) return undefined;
@@ -182,7 +183,7 @@ export default function TopTabs() {
     useEffect(() => {
         const shortcut = (event) => {
             if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "t") { event.preventDefault(); setTicketOpen(true); }
-            if (event.ctrlKey && event.key.toLowerCase() === "k") { event.preventDefault(); setQuickOpen(true); }
+            if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "k") { event.preventDefault(); setQuickOpen(true); }
             if (event.ctrlKey && event.key === "/") { event.preventDefault(); setGlobalSearchOpen(true); }
             if (event.key === "Escape") setQuickOpen(false);
         };
@@ -199,7 +200,7 @@ export default function TopTabs() {
         return () => window.removeEventListener("resize", onResize);
     }, [tabs.length, activeTabId]);
 
-    const selectTab = (tab) => { setActiveTab(tab.id); navigate(`/app${tab.path}`); setQuickOpen(false); setQuickQuery(""); };
+    const selectTab = (tab) => { setActiveTab(tab.id); navigate(`/app${tab.path}`); setQuickOpen(false); };
     const closeOne = (event, tab) => {
         event.stopPropagation();
         const remaining = tabs.filter((item) => item.id !== tab.id);
@@ -213,11 +214,11 @@ export default function TopTabs() {
     const logout = async () => { useTabStore.setState({tabs:[],activeTabId:null}); await endUnifiedSession(); navigate("/login"); };
 
     return <>
-        <header className="ets-header" data-permission-scope="global">
+        <header className="ets-header ev116-nav" data-permission-scope="global">
             <div className="ets-header-main">
                 <EtsTopNavigation />
                 <div className="ets-header-actions">
-                    <button onClick={() => setQuickOpen(true)} className="ets-header-switch flex h-10 shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.045] px-3 text-xs font-semibold text-slate-400 transition hover:bg-white/[0.08] hover:text-white" title="Tüm açık uygulamalar"><Layers3 size={15} /><span>{tabs.length}</span><kbd className="hidden"><Command size={10} />K</kbd></button>
+                    <button onClick={() => setQuickOpen(true)} className="ets-header-switch flex h-10 shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.045] px-3 text-xs font-semibold text-slate-400 transition hover:bg-white/[0.08] hover:text-white" title="EVORA Komut Merkezi (Ctrl+K)"><Layers3 size={15} /><span>Komut</span><kbd className="hidden"><Command size={10} />K</kbd></button>
 
                 <motion.button whileTap={{ scale: .96 }} onClick={() => setGlobalSearchOpen(true)} className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/[.045] px-3 text-xs font-semibold text-slate-400 hover:bg-white/[.08] hover:text-white" title="Global Arama"><Search size={16}/><span className="hidden lg:inline">Ara</span><kbd className="hidden">Ctrl /</kbd></motion.button>
 
@@ -226,12 +227,14 @@ export default function TopTabs() {
                     {unreadNotifications > 0 && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="absolute -right-1.5 -top-1.5 grid min-h-[19px] min-w-[19px] place-items-center rounded-full border-2 border-[#0b1524] bg-rose-500 px-1 text-[9px] font-black text-white shadow-lg">{unreadNotifications > 99 ? "99+" : unreadNotifications}</motion.span>}
                 </motion.button>
 
+                {pushControl}
                 <motion.button whileTap={{ scale: .96 }} onClick={() => setTicketOpen(true)} className="relative flex h-10 shrink-0 items-center gap-2 overflow-hidden rounded-xl border border-cyan-400/25 bg-cyan-400/[0.09] px-3 text-xs font-extrabold text-cyan-200 shadow-[0_8px_22px_rgba(8,145,178,0.10)] hover:bg-cyan-400/[0.14]">
                     <LifeBuoy size={16} className="relative" /><span className="relative hidden sm:inline">Ticket</span><span className="hidden">Ctrl ⇧ T</span>
                 </motion.button>
 
                 <motion.button whileTap={{ scale: .9 }} onClick={() => setDarkMode(!darkMode)} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-slate-400 hover:bg-white/[0.07] hover:text-cyan-300" title="Temayı değiştir">{darkMode ? <Sun size={18} /> : <Moon size={18} />}</motion.button>
-                <RewardProfile name={name}/>
+                <EvoraWinterV127/>
+                <RewardProfile name={name} onLogout={logout}/>
                 <motion.button whileTap={{ scale: .9 }} onClick={logout} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-red-500/10 hover:text-red-300" title="Çıkış"><LogOut size={18} /></motion.button>
                 </div>
             </div>
@@ -246,6 +249,7 @@ export default function TopTabs() {
                                 {active && <motion.span layoutId="navbar-active-tab" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gradient-to-r from-blue-500 to-cyan-300 shadow-[0_0_10px_#22d3ee]" />}
                                 <motion.span className={`relative grid h-8 w-8 shrink-0 place-items-center rounded-lg ${active ? "bg-gradient-to-br from-blue-600 to-cyan-400 text-white shadow-md shadow-cyan-950/30" : "bg-white/[0.055] text-slate-400 group-hover:text-cyan-300"}`}><Icon size={16} /></motion.span>
                                 <span className="relative min-w-0 flex-1 truncate text-[13px] font-bold">{tab.title}</span>
+                                {Object.values(backgroundJobs).some(j=>j.tabId===tab.id)&&<span className="evbg-tab-spinner" title="Arka planda işlem devam ediyor" aria-label="İşlem devam ediyor">◌</span>}
                                 <button onClick={(event) => closeOne(event, tab)} className="relative grid h-6 w-6 shrink-0 place-items-center rounded-md text-slate-500 opacity-70 transition hover:bg-red-500/15 hover:text-red-300 group-hover:opacity-100" aria-label={`${tab.title} sekmesini kapat`}><X size={13} /></button>
                             </motion.div>;
                         })}
@@ -254,14 +258,7 @@ export default function TopTabs() {
                 </div>
             </div>}
         </header>
-        <AnimatePresence>{quickOpen && <>
-            <motion.button aria-label="Hızlı geçişi kapat" onClick={() => setQuickOpen(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[10600] bg-slate-950/60 backdrop-blur-[5px]" />
-            <motion.div initial={{ opacity: 0, y: -18, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -12, scale: .98 }} transition={{ type: "spring", stiffness: 350, damping: 30 }} className="fixed left-1/2 top-[12vh] z-[10610] w-[min(620px,calc(100vw-28px))] -translate-x-1/2 overflow-hidden rounded-2xl border border-white/10 bg-[#0d1829]/98 text-white shadow-[0_35px_100px_rgba(0,0,0,.48)]">
-                <div className="flex h-14 items-center gap-3 border-b border-white/10 px-4"><Search size={18} className="text-cyan-400" /><input autoFocus value={quickQuery} onChange={(event) => setQuickQuery(event.target.value)} placeholder="Açık uygulamalarda ara…" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-600" /><kbd className="rounded-md border border-white/10 bg-white/[0.05] px-2 py-1 text-[10px] text-slate-500">ESC</kbd></div>
-                <div className="max-h-[430px] overflow-y-auto p-2">{filteredTabs.length ? filteredTabs.map((tab, index) => { const Icon = tabIcons[tab.path] || Files; const active = tab.id === activeTabId; return <motion.button key={tab.id} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * .025, .16) }} onClick={() => selectTab(tab)} className={`mb-1 flex h-12 w-full items-center gap-3 rounded-xl px-3 text-left transition ${active ? "bg-cyan-400/10 text-cyan-200" : "text-slate-300 hover:bg-white/[0.06] hover:text-white"}`}><span className={`grid h-8 w-8 place-items-center rounded-lg ${active ? "bg-gradient-to-br from-blue-600 to-cyan-400 text-white" : "bg-white/[0.05] text-slate-500"}`}><Icon size={16} /></span><span className="min-w-0 flex-1 truncate text-sm font-bold">{tab.title}</span>{active && <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">Aktif</span>}</motion.button>; }) : <div className="grid h-28 place-items-center text-sm text-slate-500">Eşleşen açık uygulama yok.</div>}</div>
-                <div className="flex items-center justify-between border-t border-white/10 px-4 py-2.5 text-[10px] text-slate-600"><span>Yazarak filtrele, uygulamaya tıklayarak geç</span><span>{filteredTabs.length} uygulama</span></div>
-            </motion.div>
-        </>}</AnimatePresence>
+        {quickOpen && <CommandCenter registry={screenRegistry} tabs={tabs} onClose={()=>setQuickOpen(false)} onNavigate={path=>{if(canAccessScreen(path)){const screen=screenRegistry[path];if(screen){openTab({path,title:screen.title});navigate(`/app${path}`);}}}}/>}
         <AnimatePresence>{ticketAdmin && ticketToast && <motion.button onClick={() => { setTicketToast(false); navigate("/app/ticket-yonetimi"); }} initial={{ opacity: 0, y: -14, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -10, scale: .97 }} className="fixed right-5 top-[82px] z-[10950] flex w-[min(360px,calc(100vw-40px))] items-start gap-3 rounded-2xl border border-cyan-400/20 bg-[#0d1829]/98 p-4 text-left text-white shadow-[0_22px_70px_rgba(0,0,0,.38)] backdrop-blur-xl">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-blue-600 to-cyan-400 text-white"><BellRing size={18} /></span>
             <span className="min-w-0 flex-1"><span className="block text-sm font-black">Yeni ticket geldi</span><span className="mt-1 block text-[11px] leading-4 text-slate-400">Bekleyen {newTicketCount} yeni ticket var. Yönetim ekranını açmak için tıkla.</span></span>

@@ -1,3 +1,4 @@
+import {startBackgroundTask} from './EvoraBackgroundTasks';
 // TopluEvraklar.jsx (Güncel - Modern UI + tema uyumlu HERO + modern butonlar + filtre paneli düzeltildi)
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabaseClient";
@@ -30,6 +31,8 @@ import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { useLocation, useNavigate } from "react-router-dom";
 import EditEvrakModal from "./components/EditEvrakModal";
+// EVORA_V132_DOCUMENT_EDIT
+import { operationAccount as documentEditRewardAccountV132, saveRewardedDocumentEditV132 } from "./EvoraOperationRewardsV130";
 import { AreaChart, Area, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, PieChart, Pie, Cell } from "recharts";
 
 /* ---------- mini ui kit (bu sayfaya özel) ---------- */
@@ -114,6 +117,7 @@ function TopluEvraklar({tabId}) {
     }, []);
 
     const fetchVeriler = async (feedback=false) => {
+        const bgTask=startBackgroundTask(tabId,'/toplu-evraklar','Tüm Evraklar');
         setLoading(true);setLoadError('');
         try {
         const { data: evrakData, error } = await supabase
@@ -152,9 +156,9 @@ function TopluEvraklar({tabId}) {
         setEvraklar(sortedEvraklar);
         setLokasyonlar(lokasyonMap);
         setProjeler(projeMap);
-        if(feedback)evoraToast('success','Evrak listesi yenilendi.');
+        if(!bgTask.finish('success',`${sortedEvraklar.length} evrak yüklendi.`)&&feedback)evoraToast('success','Evrak listesi yenilendi.');
         return true;
-        } catch(e){console.error(e);setLoadError(e?.message||'Evraklar alınamadı.');evoraToast('error','Evrak listesi alınamadı. Yeniden deneyin.');return false;}
+        } catch(e){console.error(e);setLoadError(e?.message||'Evraklar alınamadı.');if(!bgTask.finish('error','Evrak listesi alınamadı. Yeniden deneyin.'))evoraToast('error','Evrak listesi alınamadı. Yeniden deneyin.');return false;}
         finally{setLoading(false);}
     };
 
@@ -245,6 +249,30 @@ function TopluEvraklar({tabId}) {
 
         busyRef.current=true;setBusy('Evrak güncelleniyor…');
         try {
+            // V132: eligible accounts use one atomic server-side edit & reward.
+            // Other accounts retain the existing save behavior unchanged.
+            if (documentEditRewardAccountV132()) {
+                let saved;
+                try {
+                    saved = await saveRewardedDocumentEditV132(selectedEvrak, {
+                        id: evrakId, tarih, lokasyonid,
+                        evrakproje, evrakseferler: uniqueSeferler,
+                    });
+                } catch (e) {
+                    console.error('EVORA V132:', e);
+                    evoraToast('error', e?.message || 'Güvenli kayıt doğrulanamadı. Listeyi yenileyin.');
+                    return false;
+                }
+                setShowEditModal(false);
+                setSelectedEvrak(null);
+                const r = saved.receipt;
+                evoraToast('success', r.units > 0
+                    ? `Evrak güncellendi: ${saved.changedRows} değişen satır. +${r.xp} XP / +${r.coin} coin.`
+                    : 'Evrak bilgileri kaydedildi. Yeni ödüle uygun satır yok.');
+                try { await fetchVeriler(); }
+                catch (e) { console.error('EVORA V132 refresh:',e); }
+                return true;
+            }
             const { error: errEvrak, data: updated } = await supabase
                 .from("evraklar")
                 .update({ tarih, lokasyonid, sefersayisi: toplamSeferLocal })

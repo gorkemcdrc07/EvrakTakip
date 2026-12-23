@@ -1,0 +1,17 @@
+EVORA V128.3 - Sefer numarası düzeltmesi (yalnızca ilk aşama)
+--------------------------------------------------------------
+- SF26 560 970 82 gibi kodlar tek sefer olarak kabul edilir.
+- Boşluklu ve boşluksuz aynı kod formda tekrarlanamaz.
+- Normal Excel liste ayrıştırma, birden çok açıklama ve sayısal ID desteği korunur.
+- Formda boşluklu görünür; kaydetmede SF2656097082 olarak gönderilir.
+- Var olan veritabanı kayıtlarına toplu değişiklik uygulanmaz.
+- Sunucu fonksiyonunun mevcut tarihsel kayıtları nasıl karşılaştırdığı doğrulanmamıştır.
+- Ödül miktarları bu pakette değiştirilmemiştir; yetkili Supabase RPC ve
+  ödül modeli kaynakları olmadan gerçek cüzdana güvenli müdahale yapılamaz.
+- Node 24 ile yedi bağımsız ayrıştırma testi geçti; tam React build için
+  kullanıcının proje klasörü ve bağımlılıkları gerekir.
+
+Kurulum:
+ZIP'i client klasörüne mevcut dosyaları değiştirerek aç.
+Test: node --test .\evora-v128-3-tests\bulk-trips.test.mjs
+Build: npm run build

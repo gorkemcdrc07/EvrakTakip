@@ -1,0 +1,121 @@
+.evora-confirm {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    padding: 0;
+    width: min(440px, calc(100vw - 32px));
+    max-height: 90vh;
+    background: #ffffff;
+    color: #172436;
+    border: 1px solid #d8e1eb;
+    border-radius: 20px;
+    box-shadow: 0 24px 90px #0005;
+    overflow: auto;
+    font-family: inherit;
+}
+
+.dark .evora-confirm {
+    background: #152132;
+    color: #edf4ff;
+    border-color: #34465c;
+}
+
+.evora-confirm::backdrop {
+    background: rgba(4, 10, 20, .68);
+    backdrop-filter: blur(4px);
+}
+
+.evora-confirm-body {
+    position: relative;
+    padding: 26px;
+}
+
+.evora-confirm-icon {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    background: #d9770620;
+    color: #e6a13b;
+    margin-bottom: 18px;
+}
+
+.evora-confirm-icon.is-danger {
+    background: #ef444420;
+    color: #f87171;
+}
+
+.evora-confirm-close {
+    position: absolute;
+    top: 18px;
+    right: 18px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    background: transparent;
+    color: #94a3b8;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.evora-confirm-close:hover {
+    background: #94a3b81a;
+}
+
+.evora-confirm-body h2 {
+    font-size: 22px;
+    font-weight: 750;
+    margin: 0 0 10px;
+    color: inherit;
+}
+
+.evora-confirm-body p {
+    font-size: 14px;
+    line-height: 1.7;
+    color: #64748b;
+    margin: 0;
+}
+
+.dark .evora-confirm-body p {
+    color: #a9b8cc;
+}
+
+.evora-confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 18px 24px;
+    border-top: 1px solid #94a3b82b;
+}
+
+.evora-confirm-actions button {
+    min-height: 43px;
+    padding: 10px 17px;
+    border-radius: 10px;
+}
+
+.evora-confirm .evora-confirm-danger {
+    background: #dc3545 !important;
+    border-color: #dc3545 !important;
+    color: white !important;
+}
+
+.evora-confirm .evora-confirm-danger:hover {
+    background: #bd2635 !important;
+}
+
+.evora-confirm[open] {
+    animation: evoraConfirmIn .18s ease-out;
+}
+
+@keyframes evoraConfirmIn {
+    from { opacity: 0; transform: scale(.96); }
+    to { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .evora-confirm[open] { animation: none; }
+}

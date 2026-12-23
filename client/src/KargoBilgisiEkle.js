@@ -1,3 +1,8 @@
+import {Copy as CargoCopyIcon, ClipboardPaste as CargoPasteIcon, Trash2 as CargoTrashIcon} from 'lucide-react';
+import './evora-cargo-buttons.css';
+import EvoraSerialScanner from './EvoraSerialScanner';
+import {parseBarcode,structured,incompleteStructured} from './EvoraBarcodeModel.mjs';
+import {STRING_FIELDS,split,count,validCount,objectFrame,readCargoCopy,encodeCargo,validateCargo,decodeInput,sameCargo,hasCargoData,readPendingCargo} from './EvoraCargoInputV131.mjs';
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -16,10 +21,28 @@ import './evora-cargo-v35.css';
 
 const today = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const empty = () => ({tarih:today(),kargoFirmasi:'',gonderiNumarasi:'',gonderenFirma:'',irsaliyeAdi:'',irsaliyeNo:'',odakEvrakNo:'',evrakAdedi:0});
-const split = value => String(value || '').split('-').map(x=>x.trim()).filter(Boolean);
-const count = (a,b) => split(a).length + split(b).length;
-const validCount = n => String(n).trim()!=='' && Number.isSafeInteger(Number(n)) && Number(n)>=0;
-
+// EVORA_CARGO_INPUT_V131
+const cargoDraftKey = () => 'evora:cargo-draft:v105:'+String(localStorage.getItem('username')||'').trim().toLowerCase();
+const cargoPendingKey = () => cargoDraftKey()+':pending-v131';
+const restorePending = () => {try{return readPendingCargo(sessionStorage.getItem(cargoPendingKey()));}catch{return null;}};
+const restoreCargoDraft = () => {
+    try{
+        const raw=sessionStorage.getItem(cargoDraftKey());if(!raw)return empty();
+        try{return readCargoCopy(raw);}catch{
+            // Recover a complete cargo envelope accidentally stored in an input by older versions.
+            const old=JSON.parse(raw)?.data;if(!old||typeof old!=='object')return empty();
+            for(const key of STRING_FIELDS){
+                const frame=objectFrame(old[key]);
+                if(frame.state==='complete')try{return readCargoCopy(frame.raw);}catch{}
+            }
+            // Preserve historical input for review, never discard valid invoice numbers silently.
+            const next=empty();
+            for(const key of STRING_FIELDS)if(typeof old[key]==='string')next[key]=old[key];
+            if(validCount(old.evrakAdedi))next.evrakAdedi=Number(old.evrakAdedi);
+            return next;
+        }
+    }catch{return empty();}
+};
 function ExtraDialog({base,onCancel,onSave}) {
     const ref=useRef(null);
     const extraInput=useRef(null);
@@ -42,8 +65,21 @@ export default function KargoBilgisiEkle({tabId}) {
     const active=!tabId||tabId===activeTabId;
     const {canUseAction}=usePermissions();
     const {coinPilot,saveCoinCargo}=useRewards();
-    const pendingCoinRequest=useRef(null);
-    const [formData,setFormData]=useState(empty);
+    const [pendingRecord,setPendingRecord]=useState(restorePending);
+    const pendingCoinRequest=useRef(pendingRecord);
+    const [formData,setFormData]=useState(()=>pendingRecord?.form||restoreCargoDraft());
+    const [incomingCargo,setIncomingCargo]=useState(null);
+    const [fieldScan,setFieldScan]=useState(null);
+    const fieldScanRef=useRef(null);
+    const lastStructured=useRef(null);
+    const setFieldCapture=next=>{fieldScanRef.current=next;setFieldScan(next);};
+    const pendingKey=cargoPendingKey();
+    const draftKey=cargoDraftKey();
+    const storePending=next=>{
+        pendingCoinRequest.current=next;
+        if(mounted.current)setPendingRecord(next);
+        try{if(next)sessionStorage.setItem(pendingKey,JSON.stringify(next));else sessionStorage.removeItem(pendingKey);}catch(e){console.warn('Bekleyen kargo isteği tarayıcıda saklanamadı.',e?.name);}
+    };
     const dataRef=useRef(formData);
     const [scannerValue,setScannerValue]=useState('');
     const [scannerPreview,setScannerPreview]=useState('');
@@ -60,102 +96,122 @@ export default function KargoBilgisiEkle({tabId}) {
     const timer=useRef(null);
     const celebrateTimer=useRef(null);
     const mounted=useRef(true);
-    const update=next=>{dataRef.current=next;setFormData(next);};
-    const focusScanner=()=>{if(active&&!busy.current&&!document.querySelector('dialog[open]'))scanner.current?.focus({preventScroll:true});};
-    const REQUIRED_IRSALIYE_LENGTH=16;
-    const normalizeScannerText = (text) => {
-        if (!text || typeof text !== 'string') return '';
-
-        return text
-            .replace(/\r/g, ' ')
-            .replace(/\n/g, ' ')
-            .replace(/\t/g, ' ')
-            .replace(/[“”]/g, '"')
-            .replace(/[‘’]/g, "'")
-            .replace(/İ/g, 'I')
-            .replace(/ı/g, 'i')
-            .replace(/Ş/g, 'S')
-            .replace(/ş/g, 's')
-            .replace(/Ğ/g, 'G')
-            .replace(/ğ/g, 'g')
-            .replace(/Ü/g, 'U')
-            .replace(/ü/g, 'u')
-            .replace(/Ö/g, 'O')
-            .replace(/ö/g, 'o')
-            .replace(/Ç/g, 'C')
-            .replace(/ç/g, 'c')
-            .replace(/\s+/g, ' ')
-            .trim();
-    };
-
-    const sanitizeIrsaliyeNo = (value) => {
-        if (!value) return '';
-        return value
-            .trim()
-            .replace(/^"+|"+$/g, '')
-            .replace(/^'+|'+$/g, '')
-            .replace(/[^A-Za-z0-9]/g, '')
-            .toUpperCase();
-    };
-
-    const sanitizeOdakEvrakNo = (value) => {
-        if (!value) return '';
-        return value
-            .trim()
-            .replace(/^"+|"+$/g, '')
-            .replace(/^'+|'+$/g, '')
-            .replace(/[^A-Za-z0-9]/g, '')
-            .toUpperCase();
-    };
-
-    const extractIrsaliyeNo = (rawText) => {
-        if (!rawText || typeof rawText !== 'string') return '';
-
-        const text = normalizeScannerText(rawText);
-
-        const patterns = [
-            /"no"\s*:\s*"([^"]+)"/i,
-            /"no"\s*\.\s*"([^"]+)"/i,
-            /\bno\b\s*[:.]\s*"([^"]+)"/i,
-            /\bno\b\s*[:.]\s*([A-Z0-9_-]{5,})/i,
-            /\bno\b[^A-Z0-9]{0,20}([A-Z0-9_-]{5,})/i,
-            /(?:^|[,{ ])\s*no\s*(?:[:. ]\s*)?([A-Z0-9_-]{5,})/i
-        ];
-
-        for (const pattern of patterns) {
-            const match = text.match(pattern);
-            if (match?.[1]) {
-                return sanitizeIrsaliyeNo(match[1]);
+    const update=next=>{dataRef.current=next;setFormData(next);try{sessionStorage.setItem(draftKey,encodeCargo(next));}catch{}};
+    const copyCargo=async()=>{
+        if(fieldScanRef.current||scanBuffer.current.trim()){evoraToast('warning','Önce bekleyen barkodu tamamlayın.');return;}
+        const raw=encodeCargo(dataRef.current);
+        try{
+            try{await navigator.clipboard.writeText(raw);}
+            catch{
+                // Older/insecure browser contexts can deny the modern clipboard API.
+                const previous=document.activeElement;
+                const area=document.createElement('textarea');area.value=raw;area.setAttribute('readonly','');
+                area.style.position='fixed';area.style.left='-9999px';document.body.appendChild(area);
+                let copied=false;
+                try{area.select();copied=document.execCommand('copy');}finally{area.remove();previous?.focus?.({preventScroll:true});}
+                if(!copied)throw Error('Tarayıcı pano izni vermedi. Pano erişimine izin verip tekrar deneyin.');
             }
+            evoraToast('success','Tüm kargo alanları panoya kopyalandı.','Kargo kopyalandı');
+        }catch(e){evoraToast('warning',e.message||'Panoya kopyalanamadı.');}
+    };
+    const importCargo=next=>{
+        if(!active||busy.current||pendingCoinRequest.current){evoraToast('warning','Önce bekleyen kargo kaydını doğrulayın.');return;}
+        setFieldCapture(null);
+        if(sameCargo(dataRef.current,next)){setScanStatus({type:'success',text:'Kargo bilgileri zaten formda.'});return;}
+        if(hasCargoData(dataRef.current)){setIncomingCargo(next);scanAllowed.current=false;return;}
+        update(next);setScannerPreview('');setScanStatus({type:'success',text:'Kargo bilgileri aktarıldı · '+next.evrakAdedi+' evrak'});
+        evoraToast('success','Tüm kargo bilgileri forma aktarıldı.','Kargo okundu');
+    };
+    const pasteCargo=async()=>{
+        if(busy.current||pendingCoinRequest.current||scanBuffer.current.trim()||fieldScanRef.current){evoraToast('warning','Bekleyen tarama veya kayıt işlemini önce tamamlayın.');return;}
+        try{
+            let raw;try{raw=await navigator.clipboard.readText();}catch{evoraToast('info','Pano okuma izni yok. Barkod okuyucu alanında Ctrl+V ile yapıştırın.');focusScanner();return;}
+            if(!raw||!mounted.current)return;
+            importCargo(readCargoCopy(raw));
+        }catch(e){evoraToast('error',e.message||'Kargo kopyası okunamadı.');}
+    };
+    const focusScanner=()=>{if(active&&!busy.current&&!document.querySelector('dialog[open]'))scanner.current?.focus({preventScroll:true});};
+    // EVORA_CONTINUOUS_SCAN_V1
+    const scanBuffer=useRef('');
+    const scanAllowed=useRef(false);
+    scanAllowed.current=active&&!loading&&!saving&&!question&&!confirm&&!celebration&&!incomingCargo&&!pendingRecord;
+    const scanFocus=()=>{if(scanAllowed.current&&!busy.current&&!document.hidden&&!document.querySelector('dialog[open]')&&window.location.pathname==='/app/kargo-bilgisi-ekle')scanner.current?.focus({preventScroll:true});};
+    const handleScan=(raw,restoreFocus=true)=>{
+        if(!scanAllowed.current||busy.current||pendingCoinRequest.current||!String(raw||'').trim())return;
+        let parsed;
+        try{parsed=decodeInput(raw,parseBarcode);}catch(e){
+            if(restoreFocus){clearTimeout(timer.current);scanBuffer.current='';setScannerValue('');}
+            setScanStatus({type:'error',text:e.message});evoraToast('error',e.message,'Barkod');return;
         }
-
-        return '';
+        if(parsed.kind==='incomplete'){
+            setScanStatus({type:'info',text:'JSON barkodu tamamlanıyor. Eksikse tarama alanını temizleyip yeniden okutun.'});return;
+        }
+        if(restoreFocus){clearTimeout(timer.current);scanBuffer.current='';setScannerValue('');}
+        if(parsed.kind==='cargo'){importCargo(parsed.data);return;}
+        if(parsed.kind!=='document'){
+            setScannerPreview('');setScanStatus({type:'error',text:'Barkod tanınamadı. Tekrar okutun.'});
+            evoraToast('error','Geçerli bir kargo kopyası veya evrak numarası bulunamadı.','Barkod');
+            if(restoreFocus)scanFocus();return;
+        }
+        const {key,no}=parsed,current=dataRef.current;
+        setScannerPreview(no);
+        if([...split(current.irsaliyeNo),...split(current.odakEvrakNo)].some(x=>x.toLocaleUpperCase('tr-TR')===no.toLocaleUpperCase('tr-TR'))){
+            setScanStatus({type:'warning',text:no+' zaten listede.'});evoraToast('warning',no+' zaten listede. Evrak adedi değiştirilmedi.','Mükerrer barkod');if(restoreFocus)scanFocus();return;
+        }
+        const next={...current,[key]:[...split(current[key]),no].join('-')};
+        // Preserve any extra manually entered count instead of silently losing it.
+        const extra=Math.max(0,Number(current.evrakAdedi)-count(current.irsaliyeNo,current.odakEvrakNo))||0;
+        next.evrakAdedi=count(next.irsaliyeNo,next.odakEvrakNo)+extra;update(next);
+        setScanStatus({type:'success',text:no+' | '+(key==='irsaliyeNo'?'İrsaliye no':'Odak evrak no')+' | '+next.evrakAdedi+' evrak'});
+        if(restoreFocus)scanFocus();
     };
-
-    const extractSfrValue = (rawText) => {
-        if (!rawText || typeof rawText !== 'string') return '';
-
-        const text = normalizeScannerText(rawText).toUpperCase();
-
-        const match = text.match(/\bSFR[A-Z0-9]+\b/);
-        return match ? sanitizeOdakEvrakNo(match[0]) : '';
+    const isIncomplete=v=>objectFrame(v).state==='incomplete'||incompleteStructured(v);
+    const scheduleScan=v=>{
+        clearTimeout(timer.current);
+        if(v.trim())timer.current=setTimeout(()=>handleScan(scanBuffer.current),structured(v)||v.includes('{')?2500:650);
     };
-
-    const handleScan=raw=>{
-        clearTimeout(timer.current);setScannerValue('');
-        const clean=normalizeScannerText(raw);if(!clean)return;
-        setScannerPreview(clean);
-        const sfr=extractSfrValue(clean);
-        const no=sfr||extractIrsaliyeNo(clean);
-        if(!no){setScanStatus({type:'error',text:'Barkod okunamadı. Tekrar okutun veya elle girin.'});evoraToast('error','Okunan veride geçerli bir NO alanı bulunamadı.','Barkod okunamadı');return;}
-        if(!sfr&&no.length!==REQUIRED_IRSALIYE_LENGTH){setScanStatus({type:'error',text:'İrsaliye numarası 16 karakter olmalı.'});evoraToast('error',`İrsaliye numarası ${REQUIRED_IRSALIYE_LENGTH} karakter olmalı. Okunan: ${no.length}.`);return;}
-        const key=sfr?'odakEvrakNo':'irsaliyeNo';const current=dataRef.current;
-        const items=split(current[key]);
-        if(items.includes(no)){setScanStatus({type:'info',text:`${no} zaten eklendi.`});evoraToast('info',`${no} zaten listede.`,'Mükerrer barkod');return;}
-        const next={...current,[key]:[...items,no].join(sfr?' - ':'-')};
-        next.evrakAdedi=count(next.irsaliyeNo,next.odakEvrakNo);update(next);
-        setScanStatus({type:'success',text:`${no} — ${sfr?'Odak evrak no':'İrsaliye no'} eklendi.`});
-        evoraToast('success',no,sfr?'SFR eklendi':'İrsaliye eklendi');
+    const scanChange=e=>{
+        const v=e.target.value;scanBuffer.current=v;setScannerValue(v);scheduleScan(v);
+    };
+    const scanKey=e=>{
+        if(e.key!=='Enter'&&e.key!=='Tab')return;
+        if(!scanBuffer.current.trim()){if(e.key==='Enter')e.preventDefault();return;}
+        e.preventDefault();
+        if(isIncomplete(scanBuffer.current)){setScanStatus({type:'info',text:'JSON barkodu henüz tamamlanmadı.'});return;}
+        handleScan(scanBuffer.current);scanFocus();
+    };
+    // A keyboard-wedge scanner can land in ANY text field. Keep raw JSON outside
+    // dataRef/sessionStorage; commit only after the outer JSON object is complete.
+    const routeInput=e=>{
+        const {name,value}=e.target;
+        if(busy.current||pendingCoinRequest.current)return;
+        const frame=objectFrame(value);
+        if(frame.state==='incomplete'){
+            setFieldCapture({name,value});setScanStatus({type:'info',text:'JSON barkodu alınıyor…'});return;
+        }
+        if(frame.state==='complete'){
+            lastStructured.current={name,at:Date.now()};setFieldCapture(null);handleScan(frame.raw,false);return;
+        }
+        if(fieldScanRef.current?.name===name)setFieldCapture(null);
+        handleChange(e);
+    };
+    const fieldKey=e=>{
+        if((e.key==='Enter'||e.key==='Tab')&&lastStructured.current?.name===e.target.name&&Date.now()-lastStructured.current.at<500){e.preventDefault();lastStructured.current=null;return;}
+        if(fieldScanRef.current?.name!==e.target.name)return;
+        if(e.key==='Escape'){e.preventDefault();setFieldCapture(null);setScanStatus({type:'warning',text:'Eksik barkod temizlendi.'});}
+        else if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();setScanStatus({type:'info',text:'Barkod tamamlanmadı. Esc ile iptal edebilirsiniz.'});}
+    };
+    const routePaste=(e,documentField=false)=>{
+        const raw=e.clipboardData.getData('text');
+        let singleDocument=false;
+        if(documentField)try{singleDocument=Boolean(structured(raw)||parseBarcode(raw));}catch{}
+        if(objectFrame(raw).state!=='none'||singleDocument){
+            e.preventDefault();
+            if(objectFrame(raw).state==='incomplete'){
+                setScanStatus({type:'error',text:'Eksik JSON kopyası. Tamamını yeniden yapıştırın.'});evoraToast('warning','Eksik JSON forma eklenmedi.');return;
+            }
+            handleScan(raw,false);
+        }
     };
     const loadLists=async()=>{
         setLoading(true);setLoadError('');
@@ -169,7 +225,7 @@ export default function KargoBilgisiEkle({tabId}) {
         finally{if(mounted.current)setLoading(false);}
     };
     useEffect(()=>{mounted.current=true;loadLists();return()=>{mounted.current=false;clearTimeout(timer.current);clearTimeout(celebrateTimer.current);};},[]); // eslint-disable-line react-hooks/exhaustive-deps
-    useEffect(()=>{if(!active){clearTimeout(timer.current);setScannerValue('');}else if(!loading&&!saving&&!question&&!confirm&&!celebration){focusScanner();}},[active,loading,celebration]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(()=>{if(!active){clearTimeout(timer.current);scanBuffer.current='';setScannerValue('');setFieldCapture(null);setIncomingCargo(null);}else if(!loading&&!saving&&!question&&!confirm&&!celebration){focusScanner();}},[active,loading,saving,question,confirm,celebration]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(()=>{
         if(!active||loading||saving||question||confirm||celebration)return undefined;
         const id=setInterval(()=>{
@@ -180,41 +236,78 @@ export default function KargoBilgisiEkle({tabId}) {
         return ()=>clearInterval(id);
     },[active,loading,saving,question,confirm,celebration]); // eslint-disable-line react-hooks/exhaustive-deps
     const handleChange=e=>{const {name,value}=e.target;const next={...dataRef.current,[name]:value};if(name==='irsaliyeNo'||name==='odakEvrakNo')next.evrakAdedi=count(next.irsaliyeNo,next.odakEvrakNo);update(next);};
-    const ready=['tarih','kargoFirmasi','gonderiNumarasi','gonderenFirma','irsaliyeAdi'].filter(k=>String(formData[k]).trim()).length;
     const allowed=()=>canUseAction('/kargo-bilgisi-ekle','save');
-    const reset=()=>{pendingCoinRequest.current=null;clearTimeout(timer.current);update(empty());setScannerValue('');setScannerPreview('');setScanStatus(null);setQuestion(false);setConfirm(false);};
-    const submit=e=>{e.preventDefault();if(busy.current||celebration||loading)return;if(!allowed()){evoraToast('warning','Kargo kaydetme yetkiniz yok.');return;}if(ready!==5||!validCount(formData.evrakAdedi)){evoraToast('warning','Zorunlu alanları ve evrak adedini kontrol edin.');return;}clearTimeout(timer.current);setQuestion(true);};
+    const reset=()=>{
+        storePending(null);clearTimeout(timer.current);scanBuffer.current='';setFieldCapture(null);setIncomingCargo(null);
+        if(mounted.current){update(empty());setScannerValue('');setScannerPreview('');setScanStatus(null);setQuestion(false);setConfirm(false);}
+        try{sessionStorage.removeItem(draftKey);}catch{}
+    };
+    const submit=e=>{
+        e.preventDefault();
+        if(busy.current||celebration||loading||incomingCargo)return;
+        if(!allowed()){evoraToast('warning','Kargo kaydetme yetkiniz yok.');return;}
+        if(pendingCoinRequest.current){void save(pendingCoinRequest.current.extra);return;}
+        if(fieldScanRef.current||scanBuffer.current.trim()){
+            if(scanBuffer.current.trim())handleScan(scanBuffer.current);
+            else evoraToast('warning','Tamamlanmamış barkodu bitirin veya Esc ile temizleyin.');
+            return;
+        }
+        try{validateCargo(dataRef.current,0);}catch(e){evoraToast('warning',e.message,'Kargo bilgilerini kontrol edin');return;}
+        clearTimeout(timer.current);setQuestion(true);
+    };
     const save=async extra=>{
         if(busy.current)return;
         if(!allowed()){setQuestion(false);evoraToast('warning','Kargo kaydetme yetkiniz yok.');return;}
-        const f=dataRef.current;
-        if(!['tarih','kargoFirmasi','gonderiNumarasi','gonderenFirma','irsaliyeAdi'].every(k=>String(f[k]).trim())||!validCount(f.evrakAdedi)||!validCount(extra)||!validCount(Number(f.evrakAdedi)+extra)){evoraToast('warning','Kayıt bilgilerini kontrol edin.');return;}
-        const payload={tarih:f.tarih,kargo_firmasi:f.kargoFirmasi,gonderi_numarasi:f.gonderiNumarasi,gonderen_firma:f.gonderenFirma,irsaliye_adi:f.irsaliyeAdi,irsaliye_no:f.irsaliyeNo||null,odak_evrak_no:f.odakEvrakNo||null,evrak_adedi:Number(f.evrakAdedi)+extra};
+        const previous=pendingCoinRequest.current;
+        const f=previous?.form||dataRef.current;
+        const extraCount=previous?.extra??Number(extra);
+        let payload;
+        try{payload=validateCargo(f,extraCount);}catch(e){evoraToast('warning',e.message);return;}
         busy.current=true;setQuestion(false);setSaving(true);
+        let earned=null;
         try{
-            let earned=null;
-            if(coinPilot||pendingCoinRequest.current){
-                if(!coinPilot)throw Error('Önce güvenli admin hesabını tekrar doğrula; önceki kayıt isteği bekliyor.');
-                pendingCoinRequest.current=nextCargoRequest(pendingCoinRequest.current,payload);
-                try{earned=await saveCoinCargo(payload,pendingCoinRequest.current.id);}catch(e){if(e.knownFailure)pendingCoinRequest.current=null;throw e;}
-            }else{const {error}=await supabase.from('kargo_bilgileri').insert([payload]);if(error)throw error;}
-            // A failure in audit logging must not turn an already saved cargo into a retry.
-            try{if(!earned?.replayed)await logAudit('Kargo kaydı ekledi','kargo_bilgileri',payload.gonderi_numarasi||'',null,payload,'/kargo-bilgisi-ekle');}catch(e){console.warn('Kargo kaydedildi; audit hatası',e);evoraToast('warning','Kargo kaydedildi ancak işlem günlüğü yazılamadı.');}
-            if(!mounted.current)return;
-            reset();setCelebration({total:payload.evrak_adedi,extra});
-            evoraToast('success',`${payload.gonderi_numarasi} · ${payload.evrak_adedi} evrak kaydedildi.${coinAwardText(earned)}`,'Kargo kaydı tamamlandı');
-            clearTimeout(celebrateTimer.current);celebrateTimer.current=setTimeout(()=>{setCelebration(null);},3200);
-        }catch(e){if(mounted.current)evoraToast('error',e.message||'Kayıt tamamlanamadı.','Kargo kaydedilemedi');}
-        finally{busy.current=false;if(mounted.current)setSaving(false);}
+            if(coinPilot||previous||['admin','refika'].includes((localStorage.getItem('username')||'').trim().toLowerCase())){
+                if(!coinPilot)throw Error('Güvenli oturum doğrulanamadı. Yeniden giriş yapın; bekleyen kayıt aynı bilgilerle korunur.');
+                const request=nextCargoRequest(previous,payload);
+                const pending={...request,form:{...f},extra:extraCount};
+                storePending(pending);
+                try{earned=await saveCoinCargo(payload,pending.id);}catch(e){
+                    if(e.knownFailure||e.notDispatched&&!previous)storePending(null);
+                    throw e;
+                }
+            }else{
+                const {error}=await supabase.from('kargo_bilgileri').insert([payload]);
+                if(error)throw error;
+            }
+        }catch(e){
+            console.error('Kargo kayıt sonucu:',{code:e?.code||'UNKNOWN',message:e?.message||'Kayıt doğrulanamadı'});
+            if(mounted.current)evoraToast('error',e.message||'Kayıt tamamlanamadı.','Kargo kaydedilemedi');
+            busy.current=false;if(mounted.current)setSaving(false);return;
+        }
+        // Database write was acknowledged. UI/audit errors must NOT trigger a second write.
+        reset();
+        busy.current=false;
+        if(mounted.current){
+            setSaving(false);setCelebration({total:payload.evrak_adedi,extra:extraCount});
+            evoraToast('success',payload.gonderi_numarasi+' · '+payload.evrak_adedi+' evrak kaydedildi.'+coinAwardText(earned),'Kargo kaydı tamamlandı');
+            clearTimeout(celebrateTimer.current);celebrateTimer.current=setTimeout(()=>{if(mounted.current)setCelebration(null);},3200);
+        }
+        if(!earned?.replayed){
+            try{await logAudit('Kargo kaydı ekledi','kargo_bilgileri',payload.gonderi_numarasi||'',null,payload,'/kargo-bilgisi-ekle',earned?{coin_reference:'cargo-v64:'+earned.cargo_id}:null);}
+            catch(e){console.warn('Kargo kaydedildi; işlem günlüğü hatası',e?.code||e?.name);if(mounted.current)evoraToast('warning','Kargo kaydedildi ancak işlem günlüğü yazılamadı.');}
+        }
     };
-    const field=(name,label,Icon,props={})=><label className="evora-label ev36-label"><span className="ev36-field-name"><Icon size={19}/>{label}<i>*</i></span><span className="ev36-field-control"><input name={name} className="evora-field" value={formData[name]} onChange={handleChange} required {...props}/>{lists[name]&&<datalist id={`ev35-${tabId||'cargo'}-${name}`}>{lists[name].map(x=><option key={x} value={x}/>)}</datalist>}</span></label>;
+    const displayValue=name=>fieldScan?.name===name?fieldScan.value:formData[name];
+    const field=(name,label,Icon,props={})=><label className="evora-label ev36-label"><span className="ev36-field-name"><Icon size={19}/>{label}<i>*</i></span><span className="ev36-field-control"><input name={name} className="evora-field" value={displayValue(name)} onChange={routeInput} onKeyDown={fieldKey} onPaste={e=>routePaste(e)} required {...props}/>{lists[name]&&<datalist id={`ev35-${tabId||'cargo'}-${name}`}>{lists[name].map(x=><option key={x} value={x}/>)}</datalist>}</span></label>;
     const listField=(name,label,Icon)=>field(name,label,Icon,{list:`ev35-${tabId||'cargo'}-${name}`,placeholder:'Seçin veya yazın',autoComplete:'off'});
-    const numbers=(name,label,Icon,placeholder)=><label className="evora-label ev36-label ev36-number-row"><span className="ev36-field-name"><Icon size={19}/>{label}<small>{split(formData[name]).length} kayıt</small></span><span className="ev36-field-control"><textarea rows={2} name={name} className="evora-field ev36-numbers" value={formData[name]} onChange={handleChange} placeholder={placeholder}/></span></label>;
+    const numbers=(name,label,Icon,placeholder)=><label className="evora-label ev36-label ev36-number-row"><span className="ev36-field-name"><Icon size={19}/>{label}<small>{split(formData[name]).length} kayıt</small></span><span className="ev36-field-control"><textarea rows={2} name={name} className="evora-field ev36-numbers" value={displayValue(name)} onChange={routeInput} onKeyDown={fieldKey} onPaste={e=>routePaste(e,true)} placeholder={placeholder}/></span></label>;
     return <Layout><div className="evora-workspace ev36"><div className="ev36-inner">
       <header className="ev36-head"><div><h1>Kargo Bilgisi Ekle</h1>{coinPilot&&<span className="evora-status evora-status--ok">Doğrulanmış kayıt · +5 EC (günlük sınır 500 EC)</span>}<p>Bilgileri sırayla doldurun ve kaydedin.</p></div><button type="button" className="evora-btn" onClick={()=>navigate('/app/anasayfa')}><ArrowLeft/> Ana sayfa</button></header>
       {loadError&&<div className="evora-callout">{loadError}<button type="button" className="evora-btn" onClick={loadLists}>Tekrar dene</button></div>}
-      <form onSubmit={submit} className="ev36-form"><fieldset disabled={saving||!!celebration||loading}>
-        <section className="ev36-scanner"><div className="ev36-scan-heading"><ScanLine size={23}/><strong>Barkod okuyucu</strong><span className="evora-status evora-status--ok">Hazır</span></div><div className="ev36-scan-input"><input ref={scanner} value={scannerValue} className="evora-field" placeholder="Barkodu buraya okutun" aria-label="Barkod okuyucu" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={e=>{const v=e.target.value;setScannerValue(v);clearTimeout(timer.current);timer.current=setTimeout(()=>{if(v.trim().length>=3)handleScan(v);},120);}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();handleScan(scannerValue);}else if(e.key==='Tab'&&scannerValue.trim()){handleScan(scannerValue);}}}/><button type="button" className="evora-btn" onClick={()=>{if(scannerValue.trim())handleScan(scannerValue);focusScanner();}}><ScanLine/> Barkod okut</button></div><div className={`ev36-scan-status ${scanStatus?'is-'+scanStatus.type:''}`} role="status" title={scannerPreview}>{scanStatus?.text||'Barkodlar otomatik olarak ilgili evrak alanına eklenir.'}</div></section>
+      {pendingRecord&&<div className="evora-callout" role="status">Önceki kargo isteğinin sonucu bekleniyor. Aynı gönderi ve adetle doğrulanacak; yeni kayıt oluşturmak için önce bu işlemi tamamlayın.</div>}
+      <form onSubmit={submit} className="ev36-form"><fieldset disabled={saving||!!celebration||loading||!!pendingRecord}>
+        <section className="ev36-scanner"><div className="ev36-scan-heading"><ScanLine size={23}/><strong>Barkod okuyucu</strong><span className="evora-status evora-status--ok">Hazır</span></div><div className="ev36-scan-input"><input ref={scanner} value={scannerValue} className="evora-field" placeholder="Barkodu buraya okutun" aria-label="Barkod okuyucu" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={scanChange} onKeyDown={scanKey} onPaste={e=>{e.preventDefault();handleScan(e.clipboardData.getData("text"));}}/><button type="button" className="evora-btn" onClick={()=>{if(scanBuffer.current.trim())handleScan(scanBuffer.current);scanFocus();}}><span className="ev-cargo-icon"><ScanLine size={18}/></span>Tara</button></div><div className={`ev36-scan-status ${scanStatus?'is-'+scanStatus.type:''}`} role="status" title={scannerPreview}>{scanStatus?.text||'Barkodlar otomatik olarak ilgili evrak alanına eklenir.'}</div></section>
+        <EvoraSerialScanner enabled={active&&!loading&&!saving&&!question&&!confirm&&!celebration&&!incomingCargo&&!pendingRecord&&window.location.pathname==='/app/kargo-bilgisi-ekle'} onScan={raw=>handleScan(raw,false)}/>
         <div className="ev36-fields">
           <div className="ev36-date">{field('tarih','Tarih',CalendarDays,{type:'date'})}<button type="button" className="evora-btn" onClick={()=>update({...dataRef.current,tarih:today()})}>Bugün</button></div>
           {listField('kargoFirmasi','Kargo firması',Truck)}
@@ -225,9 +318,10 @@ export default function KargoBilgisiEkle({tabId}) {
           {numbers('odakEvrakNo','Odak evrak no',ScanLine,'SFR numaraları (isteğe bağlı)')}
           <div className="ev36-count">{field('evrakAdedi','Evrak adedi',FileText,{type:'number',min:0,step:1,inputMode:'numeric'})}<span>Otomatik hesaplanır, istenirse değiştirilebilir.</span></div>
         </div>
-      </fieldset><div className="ev36-save"><button type="button" className="evora-btn" disabled={saving||!!celebration||loading} onClick={()=>{if(pendingCoinRequest.current){evoraToast('warning','Önce bekleyen güvenli kaydı aynı bilgilerle tekrar doğrulayın.');return;}setConfirm(true);}}><RotateCcw/> Temizle</button><button type="submit" data-permission-action="save" className="evora-btn evora-btn--primary" disabled={saving||loading||!!celebration}><Save/> Kaydet</button></div></form>
+      </fieldset><div className="ev36-save"><button type="button" className="evora-btn ev-cargo-action ev-cargo-copy" disabled={saving||loading||!!celebration} onClick={copyCargo} title="Kargoyu kopyala"><span className="ev-cargo-icon"><CargoCopyIcon size={18}/></span>Kopyala</button><button type="button" className="evora-btn ev-cargo-action ev-cargo-paste" disabled={saving||loading||!!celebration} onClick={pasteCargo} title="Kargoyu yapıştır"><span className="ev-cargo-icon"><CargoPasteIcon size={18}/></span>Yapıştır</button><button type="button" className="evora-btn" disabled={saving||!!celebration||loading} onClick={()=>{if(pendingCoinRequest.current){evoraToast('warning','Önce bekleyen güvenli kaydı aynı bilgilerle tekrar doğrulayın.');return;}setConfirm(true);}}><span className="ev-cargo-icon"><CargoTrashIcon size={18}/></span>Temizle</button><button type="submit" data-permission-action="save" className="evora-btn evora-btn--primary" disabled={saving||loading||!!celebration}><span className="ev-cargo-icon"><Save size={19}/></span>{pendingRecord?"Bekleyen kaydı doğrula":"Kargoyu kaydet"}</button></div></form>
       <div className="ev36-foot"><span>* Zorunlu alan</span><button type="button" className="ev36-refresh" disabled={loading||saving} onClick={loadLists}><RotateCcw size={15}/> Firma listelerini yenile</button></div>
       {active&&confirm&&<EvoraConfirm title="Form temizlensin mi?" message="Kaydedilmemiş gönderi ve evrak bilgileri silinecek." danger confirmLabel="Formu temizle" onCancel={()=>setConfirm(false)} onConfirm={()=>{reset();evoraToast('success','Form yeni kayıt için hazır.');}}/>}
+      {active&&incomingCargo&&<EvoraConfirm title="Kargo bilgileri değiştirilsin mi?" message="Okutulan EVORA kargo kopyası mevcut taslağın yerine aktarılacak." confirmLabel="Kargo bilgilerini aktar" onCancel={()=>setIncomingCargo(null)} onConfirm={()=>{const next=incomingCargo;setIncomingCargo(null);update(next);setScannerPreview('');setScanStatus({type:'success',text:'Kargo bilgileri aktarıldı · '+next.evrakAdedi+' evrak'});evoraToast('success','Kargo bilgileri forma aktarıldı.');}}/>}
       {active&&question&&<ExtraDialog base={Number(formData.evrakAdedi)} onCancel={()=>setQuestion(false)} onSave={save}/>}
       {active&&(loading||saving)&&createPortal(<EvoraLoading message={saving?'Kargo kaydediliyor…':'Kargo bilgileri hazırlanıyor…'} detail={saving?'Gönderi ve evrak bilgileri kaydediliyor.':'Firma ve irsaliye listeleri yükleniyor.'}/>,document.body)}
       {active&&celebration&&<EvoraCargoCelebration total={celebration.total} extra={celebration.extra}/>}

@@ -1,0 +1,27 @@
+EVORA V128.4 - Evrak kaydı XP güncellemesi (Coin sunucu adımı bekleniyor)
+================================================================
+İçerik:
+- V128.3 boşluklu sefer numarası düzeltmesi dahil.
+- Başarıyla kaydedilen her proje satırı ve proje satırlarında belirtilen her
+  sefer için 30 XP. Örn. 3 proje + 20 sefer = 690 XP.
+- Yeni kayıtları ayıran V1284 işlem günlüğü etiketi; eski işlemlerdeki 10 XP korunur.
+- Aynı evrak için tekrar eden yeni ödül günlükleri hesaplamada tek ödüle indirgenir.
+- XP toplamı, dönem özetleri, kayıt geçmişi ve kazanım animasyonu güncellendi.
+- Coin yanıtı doğrulaması 0–500 tam sayı kabul eder; Kargo kuralı aynen korunur.
+  GERÇEK COIN MİKTARI DEĞİŞMEDİ: mevcut evora_save_document_v69 SQL fonksiyonunun
+  tanımı gerekli. SQL güncellemesi bu pakette bulunmuyor.
+- Mevcut SQL işlevi, RLS ve günlük cüzdan limiti değiştirilmedi.
+- Mevcut React proje bağımlılıkları ve Supabase bağlantısı elimizde olmadığından
+  tam build ve gerçek kayıt işlemi test edilmedi.
+- XP bilgisi mevcut app_audit_logs metadata yazma ve okuma akışına bağlıdır.
+
+Kurulum:
+ZIP'i client klasörüne aç (mevcut 8 dosyanın üzerine yazılır).
+node --test .\evora-v128-4-tests\*.test.mjs
+npm run build
+npm start
+
+Coin güncellemesi için salt okunur SQL:
+SELECT pg_get_functiondef(oid)
+FROM pg_proc
+WHERE proname = 'evora_save_document_v69';

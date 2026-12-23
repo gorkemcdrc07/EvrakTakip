@@ -1,3 +1,5 @@
+import {awardCompletedOperation,operationOwner} from '../EvoraOperationRewardsV130';
+import {operationTripKey} from '../EvoraOperationRewardModelV130.mjs';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import useDarkMode from "../hooks/useDarkMode";
@@ -646,6 +648,7 @@ export default function MusteriEvraklari() {
     }, []);
 
     const exportPDF = useCallback(async () => {
+        const rewardOwner=operationOwner();
         const pageElements = Array.from(printSheetRef.current?.querySelectorAll(".pdf-page") || []);
         if (!pageElements.length || exportingRef.current) return;
         stopScanMode();
@@ -661,6 +664,7 @@ export default function MusteriEvraklari() {
                 setExportProgress(Math.round((i + 1) * 100 / pageElements.length));
             }
             pdf.save("evrak-teslim-tutanagi-" + today().replaceAll(".", "-") + ".pdf");
+            if(rows.length)void awardCompletedOperation('customer_docs',rows.map(r=>operationTripKey(r.irsaliye)),0,rewardOwner);
             evoraToast("success", `${pageElements.length} sayfalık PDF hazırlandı.`, "PDF oluşturuldu");
         } catch (err) {
             console.error("PDF export hatası:", err);
@@ -668,7 +672,7 @@ export default function MusteriEvraklari() {
         } finally {
             exportingRef.current = false; setIsExporting(false);
         }
-    }, [waitForImages, stopScanMode]);
+    }, [waitForImages, stopScanMode, rows]);
 
     const handleGoHome = (e) => {
         e.preventDefault();

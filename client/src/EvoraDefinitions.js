@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiMapPin, FiLayers, FiSearch, FiPlus, FiEdit2, FiTrash2, FiRefreshCw, FiChevronLeft, FiChevronRight, FiChevronDown, FiChevronUp, FiX, FiCheckCircle, FiAlertTriangle } from 'react-icons/fi';
 import { supabase } from './supabaseClient';
+import {operationAccount,saveRewardedOperation} from './EvoraOperationRewardsV130';
 import { usePermissions } from './permissions/PermissionContext';
 import useTabStore from './stores/tabStore';
 import { EvoraLoading, evoraToast } from './EvoraFeedback';
@@ -40,7 +41,7 @@ export default function EvoraDefinitions({ kind, tabId }) {
     const [rows,setRows]=useState([]), [loading,setLoading]=useState(true), [saving,setSaving]=useState(false), [loadError,setLoadError]=useState(''), [editError,setEditError]=useState('');
     const [query,setQuery]=useState(''), [letter,setLetter]=useState(''), [asc,setAsc]=useState(true), [page,setPage]=useState(1), [pageSize,setPageSize]=useState(10);
     const [editor,setEditor]=useState(null), [toDelete,setToDelete]=useState(null);
-    const area=useRef(null), mounted=useRef(false), busy=useRef(false);
+    const area=useRef(null), mounted=useRef(false), busy=useRef(false),pendingRewardRequest=useRef(null);
     const load=useCallback(async(notify=false)=>{
         setLoading(true);setLoadError('');
         try {
@@ -77,8 +78,14 @@ export default function EvoraDefinitions({ kind, tabId }) {
         if(rows.some(r=>r.id!==editor.row?.id&&norm(r[config.field])===norm(name)))return fail('Bu isimde başka bir kayıt mevcut.');
         busy.current=true;setSaving(true);setEditError('');
         try{
-            const request=editor.row?supabase.from(config.table).update({[config.field]:name}).eq('id',editor.row.id):supabase.from(config.table).insert([{[config.field]:name}]);
-            const {data,error}=await request.select('id');
+            let data,error;
+            if(!editor.row&&operationAccount()){
+                const result=await saveRewardedOperation(kind==='location'?'location':'project',{name},pendingRewardRequest);
+                data=[result];
+            }else{
+                const request=editor.row?supabase.from(config.table).update({[config.field]:name}).eq('id',editor.row.id):supabase.from(config.table).insert([{[config.field]:name}]);
+                ({data,error}=await request.select('id'));
+            }
             if(error)throw error;
             if(!data?.length)throw new Error('İşlem sonucunda kayıt doğrulanamadı.');
             if(mounted.current){setEditor(null);evoraToast('success',editor.row?`${config.singular} güncellendi.`:`Yeni ${config.singular.toLocaleLowerCase('tr-TR')} eklendi.`);await load();}

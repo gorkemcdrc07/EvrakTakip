@@ -1,0 +1,24 @@
+/* Flat navbar: no enclosing profile card. Existing reward destinations stay intact. */
+.ets-header:has(.ev114-flat-profile){overflow:visible!important; border-bottom:1px solid color-mix(in srgb,var(--evreward-accent,#38bdf8) 42%,#253449)!important; background:linear-gradient(110deg,#101c2b,#0c1523 72%,#12192c)!important;box-shadow:0 3px 18px #02061726;}
+.ets-header:has(.ev114-flat-profile) .ets-header-main,.ets-header:has(.ev114-flat-profile) .ets-header-actions{overflow:visible!important;align-items:center;}
+.ets-header .evreward-profile-root:has(>.ev114-flat-profile){overflow:visible!important;background:none!important;border:0!important;box-shadow:none!important;padding:0!important;flex:none;}
+.ets-header .evreward-profile.ev113-profile.ev114-flat-profile{display:flex!important;align-items:center!important;width:auto!important;max-width:none!important;min-height:62px!important;height:62px!important;gap:10px!important;padding:3px 8px 3px 10px!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;overflow:visible!important;isolation:auto!important;}
+.ets-header .evreward-profile.ev114-flat-profile:is(:hover,:active,:focus-visible){background:none!important;box-shadow:none!important;border:0!important;transform:none!important;}
+.ets-header .ev114-flat-profile::before,.ets-header .ev114-flat-profile::after{display:none!important;}
+.ets-header .ev114-flat-profile:focus-visible{outline:2px solid var(--ev113-accent,#38bdf8)!important;outline-offset:2px;border-radius:6px!important;}
+.ev114-flat-profile .ev113-portrait-space{flex:0 0 60px!important;width:60px!important;height:60px!important;}
+.ev114-flat-profile .evreward-avatar.ev113-portrait{width:48px!important;height:48px!important;min-width:48px!important;min-height:48px!important;}
+.ev114-flat-profile .ev113-portrait[data-frame]:not([data-frame="none"]){filter:drop-shadow(0 0 5px var(--frame-color));}
+.ev114-flat-profile .ev113-info{flex:0 1 145px!important;width:145px;min-width:95px;gap:5px!important;}
+.ev114-flat-profile .ev113-identity>strong{font-size:13px!important;}
+.ev114-flat-profile .ev113-level{background:#2448a8!important;color:#f0f5ff;border:0!important;border-radius:999px!important;padding:3px 7px;}
+.ev114-flat-profile .ev113-meta{font-size:10px;}
+.ev114-flat-profile .ev113-balances{flex:none;display:flex!important;flex-direction:column;gap:4px!important;margin:0!important;padding-left:10px;border-left:1px solid #7c94b32b;}
+.ev114-flat-profile .ev113-balance{width:102px;min-height:23px;border-radius:999px!important;gap:5px;padding:3px 7px!important;}
+.ev114-flat-profile .ev113-xp{border-color:#9461dd59;background:linear-gradient(90deg,#6e38c337,#6e38c30c);}
+.ev114-flat-profile .ev113-coin{border-color:#e9b64e59;background:linear-gradient(90deg,#a574203b,#a574200c);}
+.ev114-flat-profile .ev102-profile-chevron{margin-left:2px!important;}
+@media(max-width:1500px){.ets-header .evreward-profile.ev114-flat-profile{gap:6px!important;padding-inline:4px!important}.ev114-flat-profile .ev113-info{width:120px;flex-basis:120px!important}.ev114-flat-profile .ev113-balances{padding-left:6px}.ev114-flat-profile .ev113-balance{width:88px}.ev114-flat-profile .ev113-title{display:none}}
+@media(max-width:1050px){.ev114-flat-profile .ev113-info{width:92px;flex-basis:92px!important;min-width:0}.ev114-flat-profile .ev113-rank{display:none}.ev114-flat-profile .ev113-portrait-space{width:48px!important;flex-basis:48px!important}.ev114-flat-profile .evreward-avatar.ev113-portrait{width:38px!important;height:38px!important;min-width:38px!important;min-height:38px!important}.ev114-flat-profile .ev113-balance{width:75px}}
+@media(max-width:600px){.ev114-flat-profile .ev113-info{display:none!important}.ev114-flat-profile .ev113-balances{padding-left:4px}.ets-header .evreward-profile.ev114-flat-profile{gap:4px!important;min-height:54px!important;height:54px!important}}
+@media(prefers-reduced-motion:reduce){.ev114-flat-profile,.ev114-flat-profile *{animation:none!important;transition:none!important}}

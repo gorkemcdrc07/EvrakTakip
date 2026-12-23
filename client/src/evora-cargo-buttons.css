@@ -1,0 +1,20 @@
+/* Cargo-only visual refinement. No changes to form layout or data handling. */
+.ev36 .ev36-save .evora-btn,.ev36 .ev36-scan-input .evora-btn,.ev36 .ev-cargo-usb{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:7px 14px;border-radius:11px;font-weight:700;transition:background .15s,border-color .15s,transform .15s,box-shadow .15s;white-space:nowrap;--cargo-ink:#255a91;--cargo-tint:#eaf2fc;--cargo-border:#cadcef;background:var(--cargo-tint);color:var(--cargo-ink);border:1px solid var(--cargo-border)}
+.ev36 .ev-cargo-icon{display:inline-grid;place-items:center;width:30px;height:30px;flex:0 0 30px;border-radius:8px;background:color-mix(in srgb,currentColor 10%,transparent)}
+.ev36 .ev-cargo-icon svg{width:18px;height:18px;flex:none;margin:0}
+.ev36 .ev36-save .ev-cargo-paste{--cargo-ink:#6846a5;--cargo-tint:#f1ecfb;--cargo-border:#ded2f2}
+.ev36 .ev36-save .evora-btn:has(.ev-cargo-icon):not(.ev-cargo-action):not(.evora-btn--primary){--cargo-ink:#a63c49;--cargo-tint:#fff0f1;--cargo-border:#f0cfd3}
+.ev36 .ev36-save .evora-btn--primary{background:#2563b5;color:#fff;border-color:#3276cb;min-width:175px;box-shadow:0 3px 9px #2563b522}
+.ev36 .ev-cargo-usb{--cargo-ink:#16775c;--cargo-tint:#eaf7f1;--cargo-border:#b8dfcf}
+.dark .ev36 .ev36-save .evora-btn,.dark .ev36 .ev36-scan-input .evora-btn{--cargo-ink:#a1caff;--cargo-tint:#1a3046;--cargo-border:#344e68}
+.dark .ev36 .ev36-save .ev-cargo-paste{--cargo-ink:#c8b4fc;--cargo-tint:#28283f;--cargo-border:#45415d}
+.dark .ev36 .ev36-save .evora-btn:has(.ev-cargo-icon):not(.ev-cargo-action):not(.evora-btn--primary){--cargo-ink:#f2a2ab;--cargo-tint:#30232e;--cargo-border:#583c47}
+.dark .ev36 .ev-cargo-usb{--cargo-ink:#92b8dd;--cargo-tint:#1b3044;--cargo-border:#344d65}
+.dark .ev36 .ev-cargo-usb.is-connected{--cargo-ink:#79dfb8;--cargo-tint:#16352e;--cargo-border:#326353}
+.ev36 .ev36-save .evora-btn:hover:not(:disabled),.ev36 .ev36-scan-input .evora-btn:hover:not(:disabled),.ev36 .ev-cargo-usb:hover:not(:disabled){filter:brightness(1.08);border-color:currentColor;box-shadow:0 3px 8px #00000012}
+.ev36 .ev36-save .evora-btn:active:not(:disabled),.ev36 .ev36-scan-input .evora-btn:active:not(:disabled),.ev36 .ev-cargo-usb:active:not(:disabled){transform:translateY(1px)}
+.ev36 .ev36-save .evora-btn:focus-visible,.ev36 .ev36-scan-input .evora-btn:focus-visible,.ev36 .ev-cargo-usb:focus-visible{outline:2px solid #60a5fa;outline-offset:3px}
+.ev36 .ev36-save .evora-btn:disabled,.ev36 .ev36-scan-input .evora-btn:disabled,.ev36 .ev-cargo-usb:disabled{opacity:.5;cursor:not-allowed}
+.ev36 .evora-serial-control{padding:0 18px 10px}
+.ev36 .ev36-save{flex-wrap:wrap;gap:9px}
+@media(prefers-reduced-motion:reduce){.ev36 .evora-btn{transition:none!important}}

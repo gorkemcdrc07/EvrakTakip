@@ -1,3 +1,5 @@
+import {awardCompletedOperation,operationOwner} from './EvoraOperationRewardsV130';
+import {startBackgroundTask} from './EvoraBackgroundTasks';
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabaseClient";
@@ -64,7 +66,7 @@ async function fetchAllEvraklar() {
   return all;
 }
 
-export default function EvrakRaporlari() {
+export default function EvrakRaporlari({tabId}={}) {
   const navigate = useNavigate();
   const [evraklar, setEvraklar] = useState([]);
   const [lokasyonlar, setLokasyonlar] = useState({});
@@ -80,7 +82,9 @@ export default function EvrakRaporlari() {
   const [selectedStatus, setSelectedStatus] = useState("");
 
   const load = async (notify=false) => {
-    try {
+    const rewardOwner=operationOwner();
+    const bgTask=startBackgroundTask(tabId,'/evrak-raporlari','Evrak Raporları');
+        try {
       setLoading(true); setError("");
       const [evrakData, locRes, projectRes] = await Promise.all([
         fetchAllEvraklar(),
@@ -93,9 +97,9 @@ export default function EvrakRaporlari() {
       (locRes.data || []).forEach(l => lm[l.id] = l.lokasyon);
       const pk = {}, pn = {};
       (projectRes.data || []).forEach(p => { const key = canonicalProjectName(p.proje); pk[p.id] = key; if (!pn[key]) pn[key]=(p.proje||"").trim(); });
-      setEvraklar(evrakData); setLokasyonlar(lm); setProjeKeyById(pk); setProjeNameByKey(pn); if(notify)evoraToast("success",`${fmt(evrakData.length)} evrak yüklendi.`);
+      setEvraklar(evrakData); setLokasyonlar(lm); setProjeKeyById(pk); setProjeNameByKey(pn); if(evrakData.length)void awardCompletedOperation('document_report',['evrak-full-report'],evrakData.length,rewardOwner); if(!bgTask.finish("success",`${fmt(evrakData.length)} evrak yüklendi.`)&&notify)evoraToast("success",`${fmt(evrakData.length)} evrak yüklendi.`);
     } catch (e) {
-      console.error(e); setError("Rapor verileri yüklenirken bir sorun oluştu."); evoraToast("error","Rapor verileri yüklenemedi.");
+      console.error(e); setError("Rapor verileri yüklenirken bir sorun oluştu."); if(!bgTask.finish("error","Rapor verileri yüklenemedi."))evoraToast("error","Rapor verileri yüklenemedi.");
     } finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);

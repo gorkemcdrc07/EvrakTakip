@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const s=fs.readFileSync(new URL('../files/EvoraRewards.js',import.meta.url),'utf8');
+const body=s.slice(s.indexOf(' const saveCoinOperation='),s.indexOf(' const saveCoinCargo='));
+let calls=0;
+const cloud={client:{rpc:async()=>{calls++;return {data:{cargo_id:'1',coin:5,replayed:false}}}},verify:async()=>true};
+const liveConnection={current:cloud};
+const cargoReceipt=v=>v;
+const op=new Function('cloud','liveConnection','rewardFromReceipt','refreshWallet','coinCargoError',body+'return saveCoinOperation;')(cloud,liveConnection,()=>{throw Error('animation')},async()=>{throw Error('wallet')},()=> 'unknown');
+const result=await op(true,'evora_save_cargo_v69',cargoReceipt,{},'id');
+assert.equal(result.cargo_id,'1');assert.equal(calls,1);
+console.log('RPC confirmed receipt survives reward animation and wallet exceptions.');

@@ -1,15 +1,22 @@
-import React, { useState, useRef, useEffect } from 'react';
+import {awardCompletedOperation,operationOwner} from './EvoraOperationRewardsV130';
+import {operationTripKey} from './EvoraOperationRewardModelV130.mjs';
+import {startBackgroundTask} from './EvoraBackgroundTasks';
+import React, { useState, useRef } from 'react';
 import api from './apiClient';
 import DatePicker from 'react-datepicker';
 import { tr } from 'date-fns/locale';
 import {
-    Search, Loader2, Calendar as CalendarIcon, ArrowRight,
+    Search, Loader2, ArrowRight,
     Download, FileCheck2, CheckCircle2, Building2
 } from 'lucide-react';
 import 'react-datepicker/dist/react-datepicker.css';
 import './TopluTutanak.css';
 import './evora-documents.css';
-import {EvoraLoading,evoraToast} from './EvoraFeedback';
+import './TopluTutanakV111.css';
+import './TopluTutanakV112.css';
+import './TopluTutanakV115.css';
+import './TopluTutanakV117.css';
+import {evoraToast} from './EvoraFeedback';
 
 import { useNavigate } from "react-router-dom";
 // ✅ Supabase client
@@ -21,8 +28,8 @@ import { saveAs } from 'file-saver';
 import JSZip from 'jszip';
 import * as XLSX from "xlsx";
 
-// ❌ SABİT IMPORTU KALDIRDIK (SSR/Next vb. + boş PDF sorunları)
-// import html2pdf from 'html2pdf.js';
+import tutanakRegularFont from './assets/tutanak-fonts/LiberationSans-Regular.ttf';
+import tutanakBoldFont from './assets/tutanak-fonts/LiberationSans-Bold.ttf';
 
 
 // ---------- 1. YARDIMCI FONKSİYONLAR & SABİTLER ----------
@@ -89,20 +96,60 @@ const safeFilePart = (s, maxLen = 60) => {
 
 
 // ---------- 2. ANA BİLEŞEN ----------
-const TopluTutanak = () => {
+const TopluTutanak = ({tabId,workspaceId,onWorkspaceStatus}={}) => {
     const navigate = useNavigate();
     const [startDate, setStartDate] = useState(new Date());
     const [endDate, setEndDate] = useState(new Date());
     const [veriler, setVeriler] = useState([]);
     const [loading, setLoading] = useState(false);
+    const [queryInfo,setQueryInfo]=useState(null);
     const [creating, setCreating] = useState(false);        // ✅ WORD ZIP
     const [creatingPdf, setCreatingPdf] = useState(false);  // ✅ PDF ZIP
     const [selectedIds, setSelectedIds] = useState([]);
     const [hata, setHata] = useState(null);
     const [page,setPage] = useState(1);
-    const [pageSize,setPageSize] = useState(6);
+    const [pageSize,setPageSize] = useState(()=>{try{const v=localStorage.getItem('evora.tt.pageSize.v111');return ['10','25','50','100','250','500','all'].includes(v)?v:'50';}catch{return '50';}});
+    const changePageSize=(e)=>{const v=e.target.value;setPageSize(v);setPage(1);try{localStorage.setItem('evora.tt.pageSize.v111',v);}catch{}tableRef.current?.scrollTo(0,0);};
     const tableRef=useRef(null);
-    useEffect(()=>{const el=tableRef.current;if(!el)return;const resize=()=>{if(el.clientHeight>0)setPageSize(Math.max(1,Math.floor((el.clientHeight-100)/88)))};resize();const ro=typeof ResizeObserver==='undefined'?null:new ResizeObserver(resize);ro?.observe(el);window.addEventListener('resize',resize);return()=>{ro?.disconnect();window.removeEventListener('resize',resize)}},[]);
+    // V115: measure the real viewport offset, including the current navbar and tabs.
+    React.useEffect(() => {
+        const table = tableRef.current;
+        const screen = table?.closest('.tt-v115');
+        if (!screen) return;
+        let frame = 0;
+        const measure = () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+                const rect = screen.getBoundingClientRect();
+                if (!screen.isConnected || !screen.getClientRects().length || rect.width === 0) return;
+                const viewport = window.visualViewport;
+                const bottom = viewport ? viewport.offsetTop + viewport.height : document.documentElement.clientHeight;
+                const height = Math.max(1, Math.floor(bottom - Math.max(0, rect.top) - 4));
+                screen.style.setProperty('--tt115-height', `${height}px`);
+                const head = table.querySelector('thead tr:first-child');
+                if (head) screen.style.setProperty('--tt115-head', `${head.getBoundingClientRect().height}px`);
+            });
+        };
+        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+        const observed = [screen, document.querySelector('.ets-header'), table.querySelector('thead tr:first-child'), screen.querySelector('.tt112-toolbar')];
+        observed.forEach(el => { if (el) observer?.observe(el); });
+        window.addEventListener('resize', measure);
+        window.addEventListener('scroll', measure, true);
+        window.visualViewport?.addEventListener('resize', measure);
+        document.addEventListener('visibilitychange', measure);
+        measure();
+        return () => {
+            cancelAnimationFrame(frame);
+            observer?.disconnect();
+            window.removeEventListener('resize', measure);
+            window.removeEventListener('scroll', measure, true);
+            window.visualViewport?.removeEventListener('resize', measure);
+            document.removeEventListener('visibilitychange', measure);
+            screen.style.removeProperty('--tt115-height');
+            screen.style.removeProperty('--tt115-head');
+        };
+    }, []);
+
 
     // ✅ Tablo sütun filtreleri
     const [tableFilters, setTableFilters] = useState({
@@ -143,6 +190,14 @@ const TopluTutanak = () => {
     const [vknTotal, setVknTotal] = useState(0);
 
     // Senin filtrelerin (Aynen korundu)
+        React.useEffect(()=>{
+        if(!onWorkspaceStatus)return;
+        onWorkspaceStatus(workspaceId,{
+            busy:loading||vknLoading||creating||creatingPdf,
+            phase:loading?'loading':(vknLoading||creating||creatingPdf)?'working':hata?'error':queryInfo?'ready':'idle',
+            label:queryInfo?.label||'',done:queryInfo?.done||0,total:queryInfo?.total||0,count:veriler.length
+        });
+    },[onWorkspaceStatus,workspaceId,loading,vknLoading,creating,creatingPdf,hata,queryInfo,veriler.length]);
     const isBaseAllowed = (item) => {
         if (DURUM_ENGEL.has(Number(item.TMSDespatchDocumentStatu))) return false;
         const PROJE_ENGEL = ['HASAR İADE', 'AKTÜL', 'KARGO HİZMETİ', 'HGS-YAKIT FATURA İŞLEME'].map(U);
@@ -157,6 +212,8 @@ const TopluTutanak = () => {
     const fetchData = async () => {
         if (!startDate || !endDate || startDate > endDate) {evoraToast('warning','Geçerli bir tarih aralığı seçin.');return;}
         if (loading || vknLoading || creating || creatingPdf) return;
+        const rangeLabel=`${formatDateISO(startDate)} – ${formatDateISO(endDate)}`;
+        const bgTask=startBackgroundTask(tabId,'/toplu-tutanak',`Tutanak · ${rangeLabel}`);
         setLoading(true);
         setHata(null);
         setSelectedIds([]);
@@ -171,6 +228,8 @@ const TopluTutanak = () => {
 
         try {
             const ranges = chunkDateRanges(startDate, endDate, 2);
+            setQueryInfo({label:rangeLabel,done:0,total:ranges.length});
+            setVeriler([]);
             const all = [];
 
             for (const { start, end } of ranges) {
@@ -189,7 +248,9 @@ const TopluTutanak = () => {
                 };
 
                 const resp = await api.post('/tmsdespatches/getall', body);
-                all.push(...(resp?.data?.Data || []));
+                if(!Array.isArray(resp?.data?.Data)) throw Error('TMS yaniti eksik veya gecersiz');
+                all.push(...resp.data.Data);
+                setQueryInfo(prev=>prev?{...prev,done:prev.done+1}:prev);
             }
 
             const firmaEngellenenler = [
@@ -209,11 +270,11 @@ const TopluTutanak = () => {
                 });
 
             setVeriler(filtered);
-            evoraToast("success", `${filtered.length} sefer listelendi.`);
+            if(!bgTask.finish("success",`${filtered.length} sefer listelendi.`))evoraToast("success", `${filtered.length} sefer listelendi.`,"Toplu Tutanak hazır");
         } catch (e) {
             console.error(e);
             setHata('Veri alınamadı. Lütfen tekrar deneyin.');
-            evoraToast('error','Veri alınamadı. Lütfen tekrar deneyin.');
+            if(!bgTask.finish('error','Veri alınamadı. Lütfen tekrar deneyin.'))evoraToast('error','Veri alınamadı. Lütfen tekrar deneyin.');
         } finally {
             setLoading(false);
         }
@@ -221,6 +282,7 @@ const TopluTutanak = () => {
 
     // ✅ VKN GETİR: tablodaki "Tedarikçi" -> supabase firmalar.unvan eşleştir
     const handleVknGetir = async () => {
+        const bgTask=startBackgroundTask(tabId,'/toplu-tutanak','VKN eşleştirme');
         setVknLoading(true);
         setVknHata(null);
         setVknProgress(6);
@@ -240,6 +302,7 @@ const TopluTutanak = () => {
 
             if (unvanlar.length === 0) {
                 setFirmaEslesmeleri({});
+                bgTask.finish("success","Eşleştirilecek firma bulunamadı.");
                 return;
             }
 
@@ -275,11 +338,11 @@ const TopluTutanak = () => {
             setFirmaEslesmeleri(map);
             setVknFound(Object.keys(map).length);
             setVknProgress(100);
-            evoraToast("success", `${Object.keys(map).length} firma eşleştirildi.`);
+            if(!bgTask.finish("success",`${Object.keys(map).length} firma eşleştirildi.`))evoraToast("success", `${Object.keys(map).length} firma eşleştirildi.`,"VKN eşleştirme hazır");
         } catch (e) {
             console.error(e);
             setVknHata('Firma bilgileri çekilemedi. Lütfen tekrar deneyin.');
-            evoraToast('error','Firma bilgileri çekilemedi.');
+            if(!bgTask.finish('error','Firma bilgileri çekilemedi.'))evoraToast('error','Firma bilgileri çekilemedi.');
         } finally {
             setTimeout(() => setVknLoading(false), 450);
         }
@@ -451,60 +514,9 @@ const TopluTutanak = () => {
 </html>`;
     };
 
-    // ✅ HTML string -> PDF Blob (iframe render + dynamic import) + ✅ margin fix
-    const htmlToPdfBlob = async (htmlString, fileName = 'tutanak.pdf') => {
-        const html2pdf = (await import('html2pdf.js')).default;
-
-        const iframe = document.createElement('iframe');
-        iframe.style.position = 'fixed';
-        iframe.style.right = '0';
-        iframe.style.bottom = '0';
-        iframe.style.width = '1px';
-        iframe.style.height = '1px';
-        iframe.style.opacity = '0.01'; // ✅ hidden değil (render alsın)
-        iframe.style.pointerEvents = 'none';
-        iframe.style.border = '0';
-        iframe.setAttribute('aria-hidden', 'true');
-
-        document.body.appendChild(iframe);
-
-        try {
-            const doc = iframe.contentDocument || iframe.contentWindow.document;
-            doc.open();
-            doc.write(htmlString);
-            doc.close();
-
-            // ✅ render/font otursun
-            await new Promise((r) => setTimeout(r, 250));
-
-            const body = doc.body;
-
-            const opt = {
-                // ✅ alt margin büyütüldü => “Kaşe/İmza” kırpılmasın
-                margin: [10, 10, 20, 10],
-                filename: fileName,
-                image: { type: 'jpeg', quality: 0.98 },
-                html2canvas: {
-                    scale: 2,
-                    useCORS: true,
-                    backgroundColor: '#ffffff',
-                    logging: false,
-                    windowWidth: body.scrollWidth,
-                    windowHeight: body.scrollHeight,
-                },
-                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-                pagebreak: { mode: ['css', 'legacy'] },
-            };
-
-            const pdf = await html2pdf().set(opt).from(body).toPdf().get('pdf');
-            return pdf.output('blob');
-        } finally {
-            document.body.removeChild(iframe);
-        }
-    };
-
     // ✅ TOPLU WORD (MEVCUT)
     const handleBulkDownload = async () => {
+        const rewardOwner=operationOwner();
         if (selectedIds.length === 0) return;
         setCreating(true);
         const zip = new JSZip();
@@ -524,6 +536,7 @@ const TopluTutanak = () => {
 
             const zipContent = await zip.generateAsync({ type: "blob" });
             saveAs(zipContent, `Tutanaklar_${Date.now()}.zip`);
+            void awardCompletedOperation('bulk_minutes',selectedRows.map(row=>operationTripKey(row.DocumentNo||row.TMSDespatchId)),0,rewardOwner);
             evoraToast("success", `${selectedRows.length} sefer için Word arşivi oluşturuldu.`);
         } catch (error) {
             console.error(error);
@@ -535,6 +548,7 @@ const TopluTutanak = () => {
 
     // ✅ TOPLU PDF (ALT BARDA WORD'UN YANINA)
     const handleBulkPdfDownload = async () => {
+        const rewardOwner=operationOwner();
         if (selectedIds.length === 0) return;
         setCreatingPdf(true);
 
@@ -542,20 +556,42 @@ const TopluTutanak = () => {
             const zip = new JSZip();
             const selectedRows = veriler.filter(v => selectedIds.includes(v.TMSDespatchId));
 
-            for (const row of selectedRows) {
+            if (!selectedRows.length) {
+                evoraToast("warning", "PDF için seçili kayıt bulunamadı.");
+                return;
+            }
+
+            const { createTutanakPdfRenderer } = await import('./EvoraTutanakPdf.mjs');
+            const renderPdf = await createTutanakPdfRenderer({
+                regularUrl: tutanakRegularFont,
+                boldUrl: tutanakBoldFont,
+            });
+            const usedNames = new Set();
+
+            for (const [index, row] of selectedRows.entries()) {
                 const tedarikci = safeFilePart(row.SupplierCurrentAccountFullTitle, 50);
                 const sefer = safeFilePart(row.DocumentNo, 30);
                 const plaka = safeFilePart((row.PlateNumber || '').replace(/\s/g, ''), 20);
 
-                const fileName = `${tedarikci}_${sefer}_${plaka}_Tutanak.pdf`;
-                const html = generateTutanakHTML(row);
+                const base = `${tedarikci}_${sefer}_${plaka}_Tutanak`;
+                let fileName = `${base}.pdf`;
+                let suffix = 2;
+                while (usedNames.has(fileName.toLocaleLowerCase('en-US'))) {
+                    fileName = `${base}_${suffix++}.pdf`;
+                }
+                usedNames.add(fileName.toLocaleLowerCase('en-US'));
 
-                const pdfBlob = await htmlToPdfBlob(html, fileName);
+                const pdfBlob = renderPdf(generateTutanakHTML(row));
                 zip.file(fileName, pdfBlob);
+                // With many selected trips, allow the UI to repaint periodically.
+                if ((index + 1) % 5 === 0) {
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                }
             }
 
             const zipContent = await zip.generateAsync({ type: "blob" });
             saveAs(zipContent, `Tutanaklar_PDF_${Date.now()}.zip`);
+            void awardCompletedOperation('bulk_minutes',selectedRows.map(row=>operationTripKey(row.DocumentNo||row.TMSDespatchId)),0,rewardOwner);
             evoraToast("success", `${selectedRows.length} sefer için PDF arşivi oluşturuldu.`);
         } catch (e) {
             console.error(e);
@@ -566,6 +602,7 @@ const TopluTutanak = () => {
     };
 
     const handleExcelExport = () => {
+        const rewardOwner=operationOwner();
       try {
         const rows = (selectedIds.length > 0
             ? veriler.filter(v => selectedIds.includes(v.TMSDespatchId))
@@ -629,6 +666,7 @@ const TopluTutanak = () => {
         )}_${rows.length}_satir.xlsx`;
 
         XLSX.writeFile(wb, fileName);
+        void awardCompletedOperation('bulk_minutes',rows.map(row=>operationTripKey(row.DocumentNo||row.TMSDespatchId)),0,rewardOwner);
         evoraToast("success", `${rows.length} satırlık Excel oluşturuldu.`);
       } catch(error) {console.error(error);evoraToast("error","Excel çıktısı oluşturulamadı.");}
     };
@@ -662,10 +700,11 @@ const TopluTutanak = () => {
         );
     });
 
-    const pages=Math.max(1,Math.ceil(filteredVeriler.length/pageSize));
+    const effectiveSize=pageSize==='all'?Math.max(1,filteredVeriler.length):Number(pageSize);
+    const pages=Math.max(1,Math.ceil(filteredVeriler.length/effectiveSize));
     const currentPage=Math.min(page,pages);
-    const pageStart=(currentPage-1)*pageSize;
-    const pageRows=filteredVeriler.slice(pageStart,pageStart+pageSize);
+    const pageStart=(currentPage-1)*effectiveSize;
+    const pageRows=filteredVeriler.slice(pageStart,pageStart+effectiveSize);
     const hasActiveTableFilter = Object.values(tableFilters).some((value) => value.trim() !== '');
     const selectedFilteredIds = filteredVeriler.map((item) => item.TMSDespatchId);
     const isAllFilteredSelected = filteredVeriler.length > 0 && selectedFilteredIds.every((id) => selectedIds.includes(id));
@@ -682,155 +721,30 @@ const TopluTutanak = () => {
     };
 
     return (
-        <div className="tt-screen ev45-bulk">
-
-
+        <div className="tt-screen ev45-bulk tt-v111 tt-v112 tt-v115">
             <div className="tt-wrap">
-                <div className="tt-page-title">
-                    <div className="tt-page-title-text">
-                        <span className="evora-eyebrow">EVORA / BELGE YÖNETİMİ</span><h1>Toplu Tutanak</h1>
-                        <p>TMS üzerinden tarih aralığına göre seferleri çekin, firma bilgilerini eşleştirin ve toplu Word/PDF çıktısı alın.</p>
-                    </div>
-                    <button type="button" className="evora-btn" onClick={()=>navigate('/anasayfa')}>Ana sayfa</button>
-                    <div className={`tt-status-pill ${loading || creating || creatingPdf || vknLoading ? 'tt-status-pill--busy' : ''}`}>
-                        <span className="tt-status-dot" />
-                        {loading || creating || creatingPdf || vknLoading ? 'İşlemde' : 'Hazır'}
-                    </div>
-                </div>
-
+                <header className="tt112-heading">
+                    <div className="tt112-heading-icon"><FileCheck2 size={23}/></div>
+                    <div><h1>Toplu Tutanak</h1><small>Sefer ve belge yönetimi</small></div>
+                    <div className="tt112-metrics"><span><b>{veriler.length}</b> sefer</span><span><b>{selectedIds.length}</b> seçili</span><span><b>{Object.keys(firmaEslesmeleri).length}</b> eşleşme</span></div>
+                    <button className="tt112-button" type="button" onClick={()=>navigate('/anasayfa')}>Ana sayfa</button>
+                </header>
                 <div className="tt-layout">
-                    <aside className="tt-aside">
-                        <section className="tt-card tt-filter-card">
-                            <div className="tt-card-head">
-                                <span className="tt-card-label">Veri Kaynağı</span>
-                                <h2>Tarih Aralığı</h2>
-                            </div>
-
-                            <div className="tt-date-box">
-                                <label className="tt-date-field">
-                                    <span>Başlangıç</span>
-                                    <div className="tt-date-input-wrap">
-                                        <CalendarIcon size={17} />
-                                        <DatePicker
-                                            selected={startDate}
-                                            onChange={(d) => setStartDate(d)}
-                                            dateFormat="dd.MM.yyyy"
-                                            locale={tr}
-                                            weekStartsOn={1}
-                                            showPopperArrow={false}
-                                            className="tt-date-input"
-                                        />
-                                    </div>
-                                </label>
-
-                                <div className="tt-date-arrow">
-                                    <ArrowRight size={18} />
-                                </div>
-
-                                <label className="tt-date-field">
-                                    <span>Bitiş</span>
-                                    <div className="tt-date-input-wrap">
-                                        <CalendarIcon size={17} />
-                                        <DatePicker
-                                            selected={endDate}
-                                            onChange={(d) => setEndDate(d)}
-                                            dateFormat="dd.MM.yyyy"
-                                            locale={tr}
-                                            weekStartsOn={1}
-                                            showPopperArrow={false}
-                                            className="tt-date-input"
-                                        />
-                                    </div>
-                                </label>
-                            </div>
-
-                            <button type="button" className="tt-primary-btn" onClick={fetchData} disabled={loading || vknLoading || creating || creatingPdf}>
-                                {loading ? <Loader2 className="tt-spin" size={18} /> : <Search size={18} />}
-                                Sorgula
-                            </button>
-
-                            <div className="tt-auto-fields">
-                                <span className="tt-auto-label">Uygulanan filtreler</span>
-                                <div className="tt-auto-tags">
-                                    {['SPOT', 'SFR', 'Eksik Evrak Hariç', 'Firma Engelleri'].map((f) => (
-                                        <span key={f} className="tt-auto-tag">{f}</span>
-                                    ))}
-                                </div>
-                            </div>
-                        </section>
-
-                        <section className="tt-card tt-export-card">
-                            <div className="tt-card-head">
-                                <span className="tt-card-label">İşlemler</span>
-                                <h2>Dışa Aktar</h2>
-                            </div>
-
-                            <div className="tt-export-grid">
-                                <button type="button" className={`tt-export-btn tt-export-vkn ${vknLoading ? 'tt-export-vkn--loading' : ''}`} onClick={handleVknGetir} disabled={loading || vknLoading || creating || creatingPdf || veriler.length === 0}>
-                                    <div className="tt-export-icon tt-vkn-button-icon">
-                                        {vknLoading ? <Building2 className="tt-vkn-pulse-icon" size={18} /> : <Building2 size={18} />}
-                                        {vknLoading && <span className="tt-vkn-button-ring" />}
-                                    </div>
-                                    <div className="tt-export-copy">
-                                        <strong>{vknLoading ? 'VKN Eşleştiriliyor' : 'VKN Bilgilerini Getir'}</strong>
-                                        <span>{vknLoading ? `%${Math.max(1, vknProgress)} • ${vknFound} eşleşme` : 'Firma • VKN • TC • IBAN'}</span>
-                                    </div>
-                                    {vknLoading && <span className="tt-mini-progress"><i style={{ width: `${vknProgress}%` }} /></span>}
-                                </button>
-
-                                <button type="button" className="tt-export-btn tt-export-excel" onClick={handleExcelExport} disabled={loading || vknLoading || creating || creatingPdf || veriler.length === 0}>
-                                    <div className="tt-export-icon"><Download size={18} /></div>
-                                    <div>
-                                        <strong>Excel</strong>
-                                        <span>{selectedIds.length ? 'Seçilileri indir' : 'Tüm liste'}</span>
-                                    </div>
-                                </button>
-
-                                <button type="button" className="tt-export-btn tt-export-word" onClick={handleBulkDownload} disabled={loading || vknLoading || selectedIds.length === 0 || creating || creatingPdf}>
-                                    <div className="tt-export-icon">
-                                        {creating ? <Loader2 className="tt-spin" size={18} /> : <FileCheck2 size={18} />}
-                                    </div>
-                                    <div>
-                                        <strong>Word</strong>
-                                        <span>Toplu .docx</span>
-                                    </div>
-                                </button>
-
-                                <button type="button" className="tt-export-btn tt-export-pdf" onClick={handleBulkPdfDownload} disabled={loading || vknLoading || selectedIds.length === 0 || creatingPdf || creating}>
-                                    <div className="tt-export-icon">
-                                        {creatingPdf ? <Loader2 className="tt-spin" size={18} /> : <FileCheck2 size={18} />}
-                                    </div>
-                                    <div>
-                                        <strong>PDF</strong>
-                                        <span>Toplu .pdf</span>
-                                    </div>
-                                </button>
-                            </div>
-                        </section>
-
-                        <section className="tt-card tt-summary-card">
-                            <div className="tt-card-head">
-                                <span className="tt-card-label">Özet</span>
-                                <h2>Sefer Durumu</h2>
-                            </div>
-
-                            <div className="tt-summary-grid">
-                                <div className="tt-summary-item">
-                                    <span>Toplam</span>
-                                    <strong>{veriler.length}</strong>
-                                </div>
-                                <div className="tt-summary-item">
-                                    <span>Seçili</span>
-                                    <strong>{selectedIds.length}</strong>
-                                </div>
-                                <div className="tt-summary-item">
-                                    <span>VKN Eşleşme</span>
-                                    <strong>{Object.keys(firmaEslesmeleri).length}</strong>
-                                </div>
-                            </div>
-                        </section>
-                    </aside>
-
+                    <div className="tt112-toolbar">
+                        <div className="tt112-query">
+                            <label className="tt112-date"><span>Başlangıç</span><DatePicker selected={startDate} onChange={setStartDate} dateFormat="dd.MM.yyyy" locale={tr} weekStartsOn={1} showPopperArrow={false} className="tt112-input"/></label>
+                            <ArrowRight size={15}/>
+                            <label className="tt112-date"><span>Bitiş</span><DatePicker selected={endDate} onChange={setEndDate} dateFormat="dd.MM.yyyy" locale={tr} weekStartsOn={1} showPopperArrow={false} className="tt112-input"/></label>
+                            <select className="tt112-input tt112-range" aria-label="Hazır tarih aralığı" value="" disabled={loading||vknLoading||creating||creatingPdf} onChange={e=>{const days=Number(e.target.value);const end=new Date();end.setHours(0,0,0,0);const start=new Date(end);if(days===-1)start.setDate(1);else start.setDate(start.getDate()-days);if(days===1)end.setDate(end.getDate()-1);setStartDate(start);setEndDate(end);}}><option value="" disabled>Hazır tarihler</option><option value="0">Bugün</option><option value="1">Dün</option><option value="6">Son 7 gün</option><option value="-1">Bu ay</option></select>
+                            <button type="button" className="tt112-button tt112-primary" onClick={fetchData} disabled={loading||vknLoading||creating||creatingPdf}>{loading?<Loader2 className="tt-spin" size={16}/>:<Search size={16}/>} Sorgula</button>
+                        </div>
+                        <div className="tt112-exports">
+                            <button type="button" className="tt112-button tt112-vkn" onClick={handleVknGetir} disabled={loading||vknLoading||creating||creatingPdf||!veriler.length}>{vknLoading?<Loader2 className="tt-spin" size={16}/>:<Building2 size={16}/>} {vknLoading?`VKN %${vknProgress}`:'VKN getir'}</button>
+                            <button type="button" className="tt112-button tt112-excel" onClick={handleExcelExport} disabled={loading||vknLoading||creating||creatingPdf||!veriler.length}><Download size={16}/> Excel</button>
+                            <button type="button" className="tt112-button tt112-word" onClick={handleBulkDownload} disabled={loading||vknLoading||creating||creatingPdf||!selectedIds.length}>{creating?<Loader2 className="tt-spin" size={16}/>:<FileCheck2 size={16}/>} Word</button>
+                            <button type="button" className="tt112-button tt112-pdf" onClick={handleBulkPdfDownload} disabled={loading||vknLoading||creating||creatingPdf||!selectedIds.length}>{creatingPdf?<Loader2 className="tt-spin" size={16}/>:<FileCheck2 size={16}/>} PDF</button>
+                        </div>
+                    </div>
                     <main className="tt-main">
                         {hata && <div className="tt-alert tt-alert-error">{hata}</div>}
                         {vknHata && <div className="tt-alert tt-alert-warn">{vknHata}</div>}
@@ -838,8 +752,8 @@ const TopluTutanak = () => {
                         <section className="tt-card tt-table-card">
                             <div className="tt-table-header">
                                 <div>
-                                    <span className="tt-card-label">TMS Seferleri</span>
-                                    <h2>Toplu Tutanak Listesi</h2>
+                                    
+                                    <h2>Sefer listesi</h2>
                                 </div>
                                 <div className="tt-table-actions">
                                     {hasActiveTableFilter && (
@@ -864,7 +778,7 @@ const TopluTutanak = () => {
                                 </div>
                             </div>
 
-                            <div className="tt-table-scroll" ref={tableRef}>
+                            <div className="tt-table-scroll" ref={tableRef} tabIndex={0} role="region" aria-label="Sefer listesi kaydirma alani">
                                 <table className="tt-table">
                                     <thead>
                                         <tr>
@@ -1010,41 +924,58 @@ const TopluTutanak = () => {
                                     </tbody>
                                 </table>
                             </div>
-                            <footer className="ev45-pager"><span>{filteredVeriler.length?pageStart+1:0}–{Math.min(pageStart+pageSize,filteredVeriler.length)} / {filteredVeriler.length} kayıt</span><div><button type="button" className="evora-btn" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)} aria-label="Önceki sayfa">‹</button><strong>{currentPage} / {pages}</strong><button type="button" className="evora-btn" disabled={currentPage>=pages} onClick={()=>setPage(currentPage+1)} aria-label="Sonraki sayfa">›</button></div><span>{selectedIds.length} seçili</span></footer>
+                            <footer className="ev45-pager tt-v111-pager"><span>{filteredVeriler.length?pageStart+1:0}–{Math.min(pageStart+effectiveSize,filteredVeriler.length)} / {filteredVeriler.length} kayıt</span><div><button type="button" className="evora-btn" disabled={currentPage<=1} onClick={()=>{setPage(currentPage-1);tableRef.current?.scrollTo(0,0);}} aria-label="Önceki sayfa">‹</button><strong>{currentPage} / {pages}</strong><button type="button" className="evora-btn" disabled={currentPage>=pages} onClick={()=>{setPage(currentPage+1);tableRef.current?.scrollTo(0,0);}} aria-label="Sonraki sayfa">›</button></div><div className="tt-v111-size"><label htmlFor={`tt-page-size-${tabId||'main'}-${workspaceId||1}`}>Satır / sayfa</label><select id={`tt-page-size-${tabId||'main'}-${workspaceId||1}`} value={pageSize} onChange={changePageSize}>{['10','25','50','100','250','500','all'].map(v=><option key={v} value={v}>{v==='all'?'Tümü':v}</option>)}</select><span>{selectedIds.length} seçili</span></div></footer>
                         </section>
                     </main>
                 </div>
 
-                {selectedIds.length > 0 && (
-                    <div className="tt-bottom-bar">
-                        <div className="tt-bottom-inner">
-                            <div className="tt-bottom-info">
-                                <FileCheck2 size={27} />
-                                <span>{selectedIds.length} Sefer Seçildi</span>
-                            </div>
-                            <div className="tt-bottom-actions">
-                                <button type="button" onClick={handleBulkDownload} disabled={creating || creatingPdf}>
-                                    {creating ? <Loader2 className="tt-spin" size={18} /> : <Download size={18} />}
-                                    Toplu Word İndir
-                                </button>
-                                <button type="button" onClick={handleBulkPdfDownload} disabled={creatingPdf || creating}>
-                                    {creatingPdf ? <Loader2 className="tt-spin" size={18} /> : <Download size={18} />}
-                                    Toplu PDF İndir
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                )}
 
-                <footer className="tt-footer">
-                    <span>© {new Date().getFullYear()} Odak Tedarik Zinciri ve Lojistik A.Ş.</span>
-                    <span className="tt-footer-sep">·</span>
-                    <span>Tüm hakları saklıdır</span>
-                </footer>
             </div>
-            {(loading||vknLoading||creating||creatingPdf)&&<EvoraLoading message={loading?'TMS seferleri yükleniyor…':vknLoading?'Firma bilgileri eşleştiriliyor…':creating?'Word arşivi hazırlanıyor…':'PDF arşivi hazırlanıyor…'} detail={vknLoading?`%${vknProgress} · ${vknFound} eşleşme / ${vknTotal} firma`:'Lütfen bekleyin.'}/>}
+            
         </div>
     );
 };
 
-export default TopluTutanak;
+// V117: independent, mounted workspaces; switching never resets the query state.
+function TopluTutanakWorkspaces({tabId}={}) {
+    const [spaces,setSpaces]=useState([1]);
+    const [active,setActive]=useState(1);
+    const [statuses,setStatuses]=useState({});
+    const sequence=useRef(1);
+    const onStatus=React.useCallback((id,status)=>{
+        setStatuses(old=>{
+            const before=old[id];
+            if(before && Object.keys(status).every(k=>before[k]===status[k])) return old;
+            return {...old,[id]:status};
+        });
+    },[]);
+    const addSpace=()=>{
+        if(spaces.length>=3)return;
+        const id=++sequence.current;
+        setSpaces(old=>[...old,id]);setActive(id);
+    };
+    const closeSpace=id=>{
+        if(spaces.length<=1||statuses[id]?.busy)return;
+        const remaining=spaces.filter(x=>x!==id);
+        setSpaces(remaining);
+        if(active===id)setActive(remaining[Math.max(0,spaces.indexOf(id)-1)]);
+        setStatuses(old=>{const next={...old};delete next[id];return next;});
+    };
+    const running=spaces.filter(id=>statuses[id]?.busy).length;
+    return <div className="tt117-workspaces">
+        <div className="tt117-strip" aria-label="Bağımsız tutanak sorguları">
+            <div className="tt117-tabs">
+                {spaces.map(id=>{const s=statuses[id]||{};return <div key={id} className={'tt117-tab'+(id===active?' is-active':'')}>
+                    <button type="button" className="tt117-tab-main" aria-pressed={id===active} onClick={()=>setActive(id)} title={s.label||'Yeni tarih sorgusu'}>
+                        <span className={'tt117-dot '+(s.phase||'idle')}/><span className="tt117-tab-copy"><strong>{s.label||`Sorgu ${id}`}</strong><small>{s.phase==='loading'?`${s.done||0}/${s.total||'…'} aralık çekildi`:s.phase==='working'?'İşlem devam ediyor':s.phase==='error'?'Sorgu başarısız':s.phase==='ready'?`${s.count||0} sefer · Hazır`:'Tarih seç ve sorgula'}</small></span>
+                    </button>
+                    {spaces.length>1&&<button type="button" className="tt117-close" onClick={()=>closeSpace(id)} disabled={!!s.busy} aria-label={`Sorgu ${id} kapat`} title={s.busy?'İşlem devam ediyor':'Sorguyu kapat'}>×</button>}
+                </div>})}
+                <button type="button" className="tt117-add" disabled={spaces.length>=3} onClick={addSpace} title="En fazla 3 bağımsız sorgu">＋ Yeni sorgu</button>
+            </div>
+            <span className="tt117-running" role="status">{running?`${running} işlem sürüyor`:'Çoklu sorgu'} · {spaces.length}/3</span>
+        </div>
+        {spaces.map(id=><div key={id} className="tt117-pane" hidden={id!==active}><TopluTutanak tabId={tabId} workspaceId={id} onWorkspaceStatus={onStatus}/></div>)}
+    </div>;
+}
+export default TopluTutanakWorkspaces;

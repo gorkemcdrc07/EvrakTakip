@@ -1,3 +1,4 @@
+import {awardCompletedOperation,operationOwner,hashOperationBlob} from '../EvoraOperationRewardsV130';
 import React,{useEffect,useRef,useState} from 'react';
 import {UploadCloud,Image as ImageIcon,Trash2,ArrowUp,ArrowDown,Download,FileCheck,ShieldCheck,FileImage} from 'lucide-react';
 import useDarkMode from '../hooks/useDarkMode';
@@ -23,7 +24,7 @@ export default function JpgToPdf(){
   try{
    for(let i=0;i<incoming.length;i++){
     if(!alive.current)return;const f=incoming[i];let url;
-    try{const issue=validateFile(f,items.length+accepted.length,bytes);if(issue)throw Error(issue);url=URL.createObjectURL(f);urls.current.add(url);const img=await loadBrowserImage(url);if(!alive.current)return;checkDimensions(img.naturalWidth,img.naturalHeight);accepted.push({id:++serial.current,name:f.name,size:f.size,url,w:img.naturalWidth,h:img.naturalHeight});bytes+=f.size;}
+    try{const issue=validateFile(f,items.length+accepted.length,bytes);if(issue)throw Error(issue);url=URL.createObjectURL(f);urls.current.add(url);const img=await loadBrowserImage(url);if(!alive.current)return;checkDimensions(img.naturalWidth,img.naturalHeight);accepted.push({id:++serial.current,name:f.name,size:f.size,url,w:img.naturalWidth,h:img.naturalHeight,fingerprint:await hashOperationBlob(f).catch(()=>null)});bytes+=f.size;}
     catch(e){if(url)release(url);errors.push(`${f.name}: ${e.message||'okunamadı'}`);}
     if(alive.current)setProgress(Math.round((i+1)*100/incoming.length));
    }
@@ -37,9 +38,10 @@ export default function JpgToPdf(){
  function clear(){if(locked.current)return;items.forEach(it=>release(it.url));setItems([]);setResult(null);setConfirm(false);toast('info','Tüm görseller listeden kaldırıldı. Orijinal dosyalar korunuyor.','Liste temizlendi');}
  function download(blob,filename){const url=URL.createObjectURL(blob);const anchor=document.createElement('a');try{anchor.href=url;anchor.download=filename;document.body.appendChild(anchor);anchor.click();const timer=setTimeout(()=>{URL.revokeObjectURL(url);downloadTimers.current.delete(url);},60000);downloadTimers.current.set(url,timer);}catch(e){URL.revokeObjectURL(url);throw e;}finally{anchor.remove();}}
  async function makePdf(){
+  const rewardOwner=operationOwner();
   if(locked.current)return;if(!items.length){toast('warning','PDF oluşturmak için önce görsel ekleyin.');return;}
   locked.current=true;setBusy('PDF oluşturuluyor');setProgress(0);setResult(null);toast('info',`${items.length} sayfa hazırlanıyor.`,'PDF dönüştürme başladı');
-  try{const {jsPDF}=await import('jspdf');const blob=await createImagePdf({items,orientation,quality:quality==='high'?.96:.84,PDF:jsPDF,isActive:()=>alive.current,onProgress:(i,n)=>{if(alive.current)setProgress(Math.round(i*100/n));}});if(!alive.current)return;const filename=pdfFilename(name);setResult({blob,filename,pages:items.length});try{download(blob,filename);toast('success',`${items.length} sayfa · ${mb(blob.size)} MB. İndirme başlatıldı.`,'PDF başarıyla oluşturuldu');}catch(e){toast('warning','PDF hazır. Tekrar indir düğmesini kullanın.','İndirme başlatılamadı');}}
+  try{const {jsPDF}=await import('jspdf');const blob=await createImagePdf({items,orientation,quality:quality==='high'?.96:.84,PDF:jsPDF,isActive:()=>alive.current,onProgress:(i,n)=>{if(alive.current)setProgress(Math.round(i*100/n));}});if(!alive.current)return;const filename=pdfFilename(name);setResult({blob,filename,pages:items.length});void awardCompletedOperation('jpg_pdf',items.map(it=>it.fingerprint).filter(Boolean),0,rewardOwner);try{download(blob,filename);toast('success',`${items.length} sayfa · ${mb(blob.size)} MB. İndirme başlatıldı.`,'PDF başarıyla oluşturuldu');}catch(e){toast('warning','PDF hazır. Tekrar indir düğmesini kullanın.','İndirme başlatılamadı');}}
   catch(e){toast('error',e.message||'PDF oluşturulamadı. Görselleri kontrol edip yeniden deneyin.','Dönüştürme başarısız');}
   finally{locked.current=false;if(alive.current){setBusy('');setProgress(0);}}
  }

@@ -12,7 +12,7 @@ export function journeyEvents({notices=[],credits=[],purchases=[],cloudReady=fal
  }
  for(const c of credits){if(!positive(c.amount)||typeof c.reference!=='string')continue;put({id:'credit:'+c.reference,at:c.created_at,kind:'coin',title:'Coin kazanımı',body:'Bulut cüzdanına işlendi',amount:c.amount,source:'Bulut kaydı'});}
  for(const p of purchases){if(!positive(p.price)||typeof p.item_id!=='string')continue;put({id:'purchase:'+p.item_id,at:p.created_at,kind:'reward',title:SHOP.find(i=>i.id===p.item_id)?.name||'Premium ödül',body:'Satın alındı',amount:-p.price,source:'Bulut kaydı'});}
- for(const d of stats?.daily||[]){if(!positive(d.created)||!/^\d{4}-\d{2}-\d{2}$/.test(d.day))continue;put({id:'xp:'+d.day,at:d.day+'T00:00:00+03:00',kind:'xp',title:'Günlük XP özeti',body:`${d.created} yeni kayıt · hesaplanan XP`,xp:d.created*10,source:'İşlem günlüğü',dayOnly:true});}
+ for(const d of stats?.daily||[]){if(!positive(d.xp??d.created*10)||!/^\d{4}-\d{2}-\d{2}$/.test(d.day))continue;put({id:'xp:'+d.day,at:d.day+'T00:00:00+03:00',kind:'xp',title:'Günlük XP özeti',body:`${d.created} yeni kayıt · hesaplanan XP`,xp:d.xp??d.created*10,source:'İşlem günlüğü',dayOnly:true});}
  return [...entries.values()].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)||a.id.localeCompare(b.id));
 }
 export function filterJourney(rows,kind='all',range='all',today=dayKey()){

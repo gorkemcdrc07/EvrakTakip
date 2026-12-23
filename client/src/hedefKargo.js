@@ -1,9 +1,11 @@
+import {startBackgroundTask} from './EvoraBackgroundTasks';
 import React, { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { supabase } from './supabaseClient';
 import { logAudit } from './services/operationsHub';
+import {operationAccount,saveRewardedOperation} from './EvoraOperationRewardsV130';
 import { createPortal } from 'react-dom';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell } from 'recharts';
 import { EvoraLoading, evoraToast } from './EvoraFeedback';
@@ -92,6 +94,7 @@ function HedefKargo({tabId}) {
         teslim_tarihi: ''
     });
 
+    const pendingRewardRequest=useRef(null);
     const [addForm, setAddForm] = useState({
         tarih: '',
         gonderici: '',
@@ -120,6 +123,7 @@ function HedefKargo({tabId}) {
             return;
         }
 
+        const bgTask=startBackgroundTask(tabId,'/hedef-kargo','Hedef Kargo');
         setLoading(true);
         setLoadingCount(0);
         setPage(1);
@@ -199,13 +203,10 @@ function HedefKargo({tabId}) {
 
             setKargoData(all);
             setLoadedRange({ start: startDate, end: endDate });
-            showToast(
-                'success',
-                `${all.length.toLocaleString('tr-TR')} kayıt yüklendi • ${pendingRows.length.toLocaleString('tr-TR')} bekleyen`
-            );
+            if(!bgTask.finish('success',`${all.length.toLocaleString('tr-TR')} kayıt yüklendi • ${pendingRows.length.toLocaleString('tr-TR')} bekleyen`))showToast('success',`${all.length.toLocaleString('tr-TR')} kayıt yüklendi • ${pendingRows.length.toLocaleString('tr-TR')} bekleyen`);
         } catch (error) {
             console.error(error);
-            showToast('error', error.message || 'Veri alınamadı.');
+            if(!bgTask.finish('error',error.message || 'Veri alınamadı.'))showToast('error', error.message || 'Veri alınamadı.');
         } finally {
             setLoading(false);
         }
@@ -460,11 +461,14 @@ function HedefKargo({tabId}) {
             Object.entries(addForm).map(([k, v]) => [k, v === '' ? null : v])
         );
 
-        const { data, error } = await supabase
-            .from('hedef_kargo')
-            .insert([cleanedForm])
-            .select('*')
-            .single();
+        const secure=operationAccount();
+        let data,error;
+        if(secure){
+            try{data=await saveRewardedOperation('target_cargo',cleanedForm,pendingRewardRequest);}
+            catch(e){error=e;}
+        }else{
+            ({data,error}=await supabase.from('hedef_kargo').insert([cleanedForm]).select('*').single());
+        }
 
         if (error) {
             console.error('Ekleme hatası:', error);
@@ -478,7 +482,7 @@ function HedefKargo({tabId}) {
         }
 
         setKargoData((prev) => [data, ...prev]);
-        await logAudit('Hedef Kargo kaydı ekledi', 'hedef_kargo', data.id, null, data, '/hedef-kargo');
+        await logAudit('Hedef Kargo kaydı ekledi', 'hedef_kargo', data.id, null, data, '/hedef-kargo',secure?{evora_operation_v130:true}:null);
         showToast('success', 'Yeni kayıt eklendi.');
         closeSheet();
         await fetchData(loadedRange.start,loadedRange.end);

@@ -1,0 +1,47 @@
+/* EVORA V9: scoped, compatible with the existing career themes */
+.ev9-page>header.ev53-hero{min-height:84px;padding:12px clamp(12px,2vw,28px);gap:16px;flex-wrap:nowrap}
+.ev9-page>header.ev53-hero h2{font-size:clamp(18px,2vw,26px);margin:3px 0;line-height:1.15}
+.ev9-page>header.ev53-hero .ev53-avatar{width:54px;height:54px;font-size:23px;border-radius:15px;flex:none}
+.ev9-page>header.ev53-hero .ev53-avatar:before{border-radius:20px;inset:-4px}
+.ev9-page>header.ev53-hero>div.ev54-level-ring{width:58px;height:58px;flex:0 0 58px;min-width:58px;padding:4px}
+.ev9-page>header.ev53-hero>div.ev54-hero-progress{flex:0 1 135px;gap:4px;min-width:75px}
+.ev9-page>header.ev53-hero>div.ev54-hero-wallet{min-width:94px;gap:7px}
+.ev9-page>header .ev54-hero-wallet .ev54-glyph{width:47px;height:47px;min-width:47px}
+.ev9-page .ev53-layout>aside{width:194px;padding:18px 10px;gap:5px}
+.ev9-page .ev53-layout>aside button{padding:12px 10px;font-size:13px;white-space:normal;min-height:43px}
+.ev9-page .ev53-layout>aside button svg{flex:none;color:var(--evreward-accent-deep,#157fa9)}
+.dark .ev9-page .ev53-layout>aside button svg{color:var(--evreward-accent,#66d2ff)}
+.ev9-nav-caption{font-size:10px;letter-spacing:1px;font-weight:800;color:var(--career-muted,var(--ev50-muted));padding:9px 10px 12px}
+.ev9-page .ev53-layout>main{padding:18px clamp(12px,2vw,30px);gap:12px}
+.ev9-subnav{display:flex;gap:5px;flex-wrap:wrap;padding:6px;border:1px solid var(--career-edge,var(--ev50-line));border-radius:12px;background:var(--career-panel,var(--ev50-surface));flex:none}
+.ev9-subnav button,.ev9-link{font:inherit;color:inherit;cursor:pointer;border:1px solid transparent;border-radius:8px;background:transparent;padding:9px 12px;display:inline-flex;gap:7px;align-items:center;font-size:12px;font-weight:750}
+.ev9-subnav button.selected{background:color-mix(in srgb,var(--evreward-accent) 15%,transparent);border-color:color-mix(in srgb,var(--evreward-accent) 40%,transparent);color:var(--evreward-accent-deep)}
+.dark .ev9-subnav button.selected,.dark .ev9-link{color:var(--evreward-accent)}
+.ev9-link{color:var(--evreward-accent-deep);padding:6px;white-space:normal;text-align:right}
+.ev9-link:hover,.ev9-subnav button:hover{background:color-mix(in srgb,var(--evreward-accent) 10%,transparent)}
+.ev9-overview{display:grid;gap:15px;width:100%;max-width:1500px;margin:0 auto;min-width:0}
+.ev9-heading,.ev9-panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.ev9-heading small{color:var(--career-muted,var(--ev50-muted));font-size:10px;letter-spacing:1.4px;font-weight:800}
+.ev9-heading h2{margin:4px 0;font-size:24px;line-height:1.2;color:inherit}
+.ev9-heading p,.ev9-panel p{font-size:12px;color:var(--career-muted,var(--ev50-muted));margin:4px 0}
+.ev9-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.ev9-metric,.ev9-panel{min-width:0;background:var(--career-panel,var(--ev50-surface));border:1px solid var(--career-edge,var(--ev50-line));border-radius:14px;padding:16px;box-shadow:0 3px 12px #00000008}
+.ev9-metric{display:flex;align-items:center;gap:13px;min-height:74px}
+.ev9-metric>svg{flex:none;color:#38a5d7;filter:drop-shadow(0 2px 4px #38a5d733)}
+.ev9-metric-coin>svg{color:#dbad42}.ev9-metric-trophy>svg{color:#9c80dc}.ev9-metric-performance>svg{color:#2aaf91}
+.ev9-metric small{display:block;font-size:11px;color:var(--career-muted,var(--ev50-muted));font-weight:650}
+.ev9-metric strong{display:block;font-size:clamp(20px,2vw,28px);line-height:1.3;font-variant-numeric:tabular-nums}
+.ev9-metric em{font-size:10px;font-style:normal;color:var(--career-muted,var(--ev50-muted))}
+.ev9-panels{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ev9-panel-head h3{font-size:15px;margin:0;color:inherit}.ev9-panel-head h3 small{font-size:11px;color:var(--career-muted,var(--ev50-muted));margin-left:5px}
+.ev9-goal{margin-top:14px}.ev9-goal>div:first-child{display:flex;justify-content:space-between;gap:6px;font-size:12px;margin-bottom:6px}.ev9-track{height:7px;background:color-mix(in srgb,var(--evreward-accent) 12%,var(--ev50-soft));border-radius:20px;overflow:hidden}.ev9-track i{display:block;height:100%;background:linear-gradient(90deg,#1c8abf,#42d5b4);border-radius:20px}
+.ev9-achievements{position:relative;isolation:isolate}.ev9-glint{position:absolute;top:25px;right:10px;width:65px;height:65px;pointer-events:none;z-index:-1}
+.ev9-medal-grid{display:flex;gap:14px;justify-content:flex-start;flex-wrap:wrap;margin-top:12px}.ev9-medal-grid>div{width:83px;text-align:center;display:grid;justify-items:center;gap:5px}.ev9-medal-grid strong{font-size:11px;line-height:1.2}
+.ev9-medal{position:relative;display:inline-grid;place-items:center;width:72px;height:72px;flex:none;filter:drop-shadow(0 4px 5px #0006);isolation:isolate}.ev9-medal-metal{width:100%;height:100%;position:absolute;inset:0}.ev9-medal-symbol{position:absolute;top:37%;left:50%;transform:translateX(-50%);display:grid;place-items:center;filter:drop-shadow(0 1px 2px #0008)}.ev9-medal.is-locked{filter:grayscale(1);opacity:.43}.ev9-page .ev54-badge-strip .ev9-medal,.ev9-page .ev50-item .ev9-medal{width:64px;height:64px;max-width:none;min-width:0;margin:4px auto;background:none;border:0}.ev9-page .ev9-medal .ev9-medal-symbol{background:none;border:0;max-width:none;width:auto;height:auto;margin:0;padding:0}.ev9-page .ev54-badge-strip .ev9-medal svg{max-width:none}.ev9-page .ev9-medal-symbol svg{width:27px;height:27px}.ev9-page .ev9-medal-metal{width:100%;height:100%}
+.ev9-quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}.ev9-quick button{border:1px solid var(--career-edge,var(--ev50-line));background:var(--ev50-soft);color:inherit;border-radius:11px;display:flex;align-items:center;gap:11px;padding:12px;text-align:left;cursor:pointer;min-width:0}.ev9-quick button>svg{color:var(--evreward-accent-deep);flex:none}.dark .ev9-quick button>svg{color:var(--evreward-accent)}.ev9-quick button>span:nth-child(2){flex:1;min-width:0}.ev9-quick strong{display:block;font-size:13px}.ev9-quick small{display:block;font-size:11px;color:var(--career-muted,var(--ev50-muted));margin-top:4px}
+.ev9-recent>div{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--career-edge,var(--ev50-line));font-size:12px}.ev9-recent>div:last-child{border:0}.ev9-recent>div>svg{color:var(--evreward-accent-deep);flex:none}.dark .ev9-recent>div>svg{color:var(--evreward-accent)}.ev9-recent time{margin-left:auto;color:var(--career-muted,var(--ev50-muted));white-space:nowrap;font-size:11px}
+.ev9-page .ev54-badge-strip>div:last-child{grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:9px}.ev9-page .ev54-badge-strip>div:last-child>span{min-height:95px}.ev9-page .ev53-product{border-radius:15px;transition:transform .18s,box-shadow .18s}.ev9-page .ev53-product:hover{transform:translateY(-3px);box-shadow:0 8px 24px #0002}.ev9-page .ev53-art .ev9-medal{width:94px;height:94px}.ev9-page .ev67-chest-art{filter:drop-shadow(0 9px 8px #0004)}
+@media(max-width:1000px){.ev9-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ev9-page>header.ev53-hero>div.ev54-hero-progress{display:none}.ev9-page .ev53-layout>aside{width:160px;padding:10px 7px}.ev9-quick{grid-template-columns:1fr}.ev9-panels{grid-template-columns:1fr}}
+@media(max-width:760px){.ev9-page>header.ev53-hero{flex-wrap:wrap;gap:9px;min-height:0}.ev9-page>header.ev53-hero .ev53-avatar{display:none}.ev9-page>header.ev53-hero>div.ev54-level-ring{width:45px;height:45px;flex-basis:45px;min-width:45px}.ev9-page .ev53-layout{flex-direction:column}.ev9-page .ev53-layout>aside{width:auto;flex-direction:row;overflow-x:auto;padding:6px;flex:none}.ev9-page .ev53-layout>aside button{white-space:nowrap;padding:9px;min-height:36px}.ev9-nav-caption{display:none}.ev9-page .ev53-layout>main{padding:10px}.ev9-heading{align-items:flex-start}.ev9-heading h2{font-size:19px}.ev9-metric{padding:11px;gap:7px}.ev9-metric strong{font-size:20px}.ev9-metric>svg{width:24px;height:24px}.ev9-panel{padding:12px}.ev9-page>footer{font-size:9px}.ev9-page>header.ev53-hero>div.ev54-hero-wallet{margin-left:auto}}
+@media(prefers-reduced-motion:reduce){.ev9-page .ev53-product{transition:none}.ev9-page .ev53-product:hover{transform:none}.ev9-glint{display:none}}
+.ev9-attribution{color:inherit;text-decoration:underline;text-underline-offset:2px}

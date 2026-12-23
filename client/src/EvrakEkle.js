@@ -1,3 +1,5 @@
+﻿import EvoraBulkTripsV128 from './EvoraBulkTripsV128.js';
+import {mergeBulkTripRows, normalizeSeferNo, compactSeferNo} from './EvoraBulkTripsV128.mjs';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Clipboard, Layers, List, Plus, Trash2, Save, RefreshCw, AlertTriangle, ChevronDown, Search, Check, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -9,14 +11,16 @@ import { evoraToast, EvoraLoading } from './EvoraFeedback';
 import EvoraConfirm from './EvoraConfirm';
 import EvoraCelebration from './EvoraCelebration';
 import './evora-evrak-v31.css';
+import SmartPaste from './evora-intelligence/SmartPaste'; // EVORA_INTELLIGENCE_V1
+import {usePermissions as useIntelligencePermissions} from './permissions/PermissionContext';
 import {useRewards} from './EvoraRewards';
 import {nextCargoRequest,coinAwardText} from './EvoraCoinEarnModel.mjs';
+import {documentReward,documentRewardMetadata} from './EvoraDocumentRewardV1284.mjs';
 
 const DRAFT_KEY = 'evrakekle_draft_v2';
 const partialKey = () => DRAFT_KEY + ':partial:' + (localStorage.getItem('username') || 'unknown');
 const today = () => { const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()); const get = key => parts.find(p => p.type === key).value; return `${get('year')}-${get('month')}-${get('day')}`; };
 const emptyForm = () => ({ tarih: today(), lokasyonid: '', projeler: [{ projeid: '', sefersayisi: '' }], seferler: [{ seferno: '', aciklama: '' }] });
-const normalizeSeferNo = v => String(v || '').trim().replace(/\s+/g, ' ').toUpperCase();
 const descriptions = ['TARAFIMIZCA DÜZELTİLMİŞTİR','TARAFIMIZCA ORİJİNALE ÇEKİLMİŞTİR','EKSİK TARAMA','HASARLI TARAMA','GÖRÜNTÜ TARAMA','MAİL ATILDI DÖNÜŞ BEKLENİYOR'];
 function Section({ icon: Icon, title, note, action, children }) {
     return <section className="evora-section"><div className="evora-section-head"><div className="evora-section-title"><Icon/><div><h2>{title}</h2><p>{note}</p></div></div>{action}</div>{children}</section>;
@@ -42,6 +46,7 @@ function SearchChoice({ items, labelKey, value, onChange, label, placeholder }) 
 }
 export default function EvrakEkle({ tabId }) {
     const navigate = useNavigate();
+    const {canUseAction: canIntelligenceAction} = useIntelligencePermissions();
     const {documentCoin,saveCoinDocument}=useRewards();
     const pendingCoinRequest=useRef(null);
     const activeTabId = useTabStore(s => s.activeTabId);
@@ -72,7 +77,8 @@ export default function EvrakEkle({ tabId }) {
     const validBasics = !!form.tarih && !!form.lokasyonid;
     const validProjects = form.projeler.length > 0 && form.projeler.every(p => p.projeid && String(p.sefersayisi).trim() !== '' && Number.isSafeInteger(Number(p.sefersayisi)) && Number(p.sefersayisi) >= 0);
     const validDetails = form.seferler.every(s => (!String(s.seferno).trim() && !s.aciklama) || (String(s.seferno).trim() && s.aciklama));
-    const canSubmit = validBasics && validProjects && validDetails && !duplicates.length && isDirty && !loading && !loadError && !saving && !partial;
+    const estimatedReward=validProjects?documentReward(form.projeler.length,toplamSeferSayisi):null;
+    const canSubmit = validBasics && validProjects && !!estimatedReward && validDetails && !duplicates.length && isDirty && !loading && !loadError && !saving && !partial;
     const notify = (type,message,title) => evoraToast(type,message,title);
     const verileriYukle = async (showFeedback = false) => {
         const seq = ++loadSequence.current;
@@ -161,10 +167,10 @@ export default function EvrakEkle({ tabId }) {
         let evrakId=null, headerCreated=false;
         try {
             let earned=null;
-            const projects=form.projeler.map(p=>({projeid:parseInt(p.projeid,10),sefersayisi:parseInt(p.sefersayisi,10)}));
-            if(documentCoin||pendingCoinRequest.current){
+            const projects=form.projeler.map(p=>({projeid:parseInt(p.projeid,10),sefersayisi:Number(p.sefersayisi)}));
+            if(documentCoin||pendingCoinRequest.current||['admin','yaren','ozge','rabia'].includes((localStorage.getItem('username')||'').trim().toLocaleLowerCase('tr-TR'))){
                 if(!documentCoin)throw Error('Önce güvenli hesabını tekrar doğrula; önceki kayıt isteği bekliyor.');
-                const payload={tarih:form.tarih,lokasyonid:parseInt(form.lokasyonid,10),projeler:projects,seferler:form.seferler.filter(s=>String(s.seferno).trim()||s.aciklama).map(s=>({seferno:s.seferno,aciklama:s.aciklama}))};
+                const payload={tarih:form.tarih,lokasyonid:parseInt(form.lokasyonid,10),projeler:projects,seferler:form.seferler.filter(s=>String(s.seferno).trim()||s.aciklama).map(s=>({seferno:compactSeferNo(s.seferno),aciklama:s.aciklama}))};
                 pendingCoinRequest.current=nextCargoRequest(pendingCoinRequest.current,payload);
                 try{earned=await saveCoinDocument(payload,pendingCoinRequest.current.id);}catch(e){if(e.knownFailure)pendingCoinRequest.current=null;throw e;}
                 evrakId=earned.document_id;
@@ -175,15 +181,15 @@ export default function EvrakEkle({ tabId }) {
             if(error) throw error;
             headerCreated=true; evrakId=data?.id;
             if(!evrakId) throw Error('Yeni evrak kimliği alınamadı.');
-            const seferKayitlari=form.seferler.filter(s=>String(s.seferno).trim() || s.aciklama).map(s=>({evrakid:evrakId,seferno:s.seferno,aciklama:s.aciklama}));
-            const projeSeferKayitlari=form.projeler.map(p=>({evrakid:evrakId,projeid:parseInt(p.projeid,10),sefersayisi:parseInt(p.sefersayisi,10)}));
+            const seferKayitlari=form.seferler.filter(s=>String(s.seferno).trim() || s.aciklama).map(s=>({evrakid:evrakId,seferno:compactSeferNo(s.seferno),aciklama:s.aciklama}));
+            const projeSeferKayitlari=form.projeler.map(p=>({evrakid:evrakId,projeid:parseInt(p.projeid,10),sefersayisi:Number(p.sefersayisi)}));
             if(seferKayitlari.length) { const {error:seferError}=await supabase.from('evrakseferler').insert(seferKayitlari); if(seferError) throw seferError; }
             const {error:projeError}=await supabase.from('evrakproje').insert(projeSeferKayitlari); if(projeError) throw projeError;
             }
             clearDraft();
             notify('success',`${toplamSeferSayisi} sefer bilgisi kaydedildi.${coinAwardText(earned)}`,'Evrak kaydedildi');
             if(mounted.current) setCelebration({seferCount:toplamSeferSayisi,projectCount:projects.length});
-            try { if(!earned?.replayed) await logAudit('Evrak kaydı ekledi','evraklar',evrakId,null,{tarih:form.tarih,lokasyonid:form.lokasyonid,sefersayisi:toplamSeferSayisi},'/evrak-ekle'); } catch(_) { notify('warning','Evrak kaydedildi ancak işlem günlüğü yazılamadı.'); }
+            try { if(!earned?.replayed) await logAudit('Evrak kaydı ekledi','evraklar',evrakId,null,{tarih:form.tarih,lokasyonid:form.lokasyonid,sefersayisi:toplamSeferSayisi,...documentRewardMetadata(projects.length,toplamSeferSayisi)},'/evrak-ekle',documentRewardMetadata(projects.length,toplamSeferSayisi)); } catch(_) { notify('warning','Evrak kaydedildi ancak işlem günlüğü yazılamadı.'); }
         } catch(err) {
             if(headerCreated) { setPartial({id:evrakId}); try { localStorage.setItem(partialKey(),JSON.stringify({id:evrakId})); } catch(_) {} notify('error','Ana evrak oluştu ancak detay kaydı tamamlanamadı. Tekrar kaydetmeden önce mevcut kaydı kontrol edin.'); }
             else { notify('error',err?.message || 'Evrak eklenemedi.'); }
@@ -191,7 +197,7 @@ export default function EvrakEkle({ tabId }) {
     };
     const statusText = partial?'Kısmi kayıt · kontrol gerekli':isDirty?'Kaydedilmemiş taslak':'Yeni kayıt';
     return <Layout><div className="evora-workspace ev31" ref={pageRef} aria-busy={loading||saving}>
-        <header className="evora-page-head"><div><div className="evora-eyebrow">EVORA / Evrak operasyonları</div><h1>Evrak Ekle</h1>{documentCoin&&<span className="evora-status evora-status--ok">Doğrulanmış kayıt · +5 EC (günlük sınır 500 EC)</span>}<p>Lokasyon, proje ve sefer bilgilerini tek çalışma alanında oluşturun.</p></div><div className="evora-actions"><Button tone="ghost" onClick={goHome} disabled={saving}><ArrowLeft/>Genel bakış</Button><Button onClick={()=>verileriYukle(true)} disabled={loading||saving}><RefreshCw/>Yenile</Button></div></header>
+        <header className="evora-page-head"><div><div className="evora-eyebrow">EVORA / Evrak operasyonları</div><h1>Evrak Ekle</h1>{documentCoin&&<span className="evora-status evora-status--ok">Doğrulanmış kayıt · günlük Coin sınırı 500 EC</span>}<p>Lokasyon, proje ve sefer bilgilerini tek çalışma alanında oluşturun.</p></div><div className="evora-actions"><Button tone="ghost" onClick={goHome} disabled={saving}><ArrowLeft/>Genel bakış</Button><Button onClick={()=>verileriYukle(true)} disabled={loading||saving}><RefreshCw/>Yenile</Button></div></header>
         {loadError && <div className="evora-callout" role="alert"><span>Tanımlar yüklenemedi. {loadError}</span><Button onClick={()=>verileriYukle(true)}>Tekrar dene</Button></div>}
         {partial && <div className="evora-callout" role="alert"><span>Kısmi kayıt oluştu{partial.id?` (Evrak #${partial.id})`:''}. Mükerrer kayıt oluşmaması için mevcut evrakı kontrol edin.</span><div className="evora-actions"><Button onClick={()=>navigate('/app/toplu-evraklar')}>Tüm evraklar</Button><Button onClick={()=>ask('Kayıt kilidi kaldırılsın mı?','Mevcut evrakı kontrol ettiğinizi ve yeniden kayıt açmanın güvenli olduğunu doğrulayın.','Kilidi kaldır',()=>{try{localStorage.removeItem(partialKey());}catch(_){}setPartial(null);notify('info','Kayıt kilidi kaldırıldı.');},true)}>Kontrol ettim</Button></div></div>}
         <form className="ev31-form" onSubmit={handleSubmit}>
@@ -199,15 +205,23 @@ export default function EvrakEkle({ tabId }) {
                 <div className="ev31-toolbar"><div className="ev31-date"><label className="evora-label">Evrak tarihi<input className="evora-field" type="date" required value={form.tarih} onChange={e=>update('tarih',e.target.value)}/></label><Button tone="ghost" onClick={()=>update('tarih',today())}>Bugün</Button></div><div className="ev31-location"><div className="evora-label">Lokasyon</div><SearchChoice items={lokasyonlar} labelKey="lokasyon" label="Lokasyon" placeholder="Lokasyon ara veya seç" value={form.lokasyonid} onChange={v=>update('lokasyonid',v)}/></div><div className="ev31-import"><Button onClick={()=>{setPasteOpen(v=>!v);if(!pasteOpen)requestAnimationFrame(()=>pasteRef.current?.focus());}}><Clipboard/>Excel’den aktar<ChevronDown/></Button><span className={`evora-status ${isDirty?'evora-status--warn':'evora-status--ok'}`}>{statusText}</span></div></div>
                 {pasteOpen&&<div className="ev31-paste"><div><strong>Excel’den veri aktar</strong><p>Excel satırlarını kopyalayıp aşağıdaki alana yapıştırın (Ctrl + V).</p></div><textarea ref={pasteRef} className="evora-paste" aria-label="Excel verisi yapıştır" placeholder="Excel satırlarını buraya yapıştırın" onPaste={handlePaste} value={pasteText} onChange={e=>setPasteText(e.target.value)}/><Button tone="ghost" onClick={()=>setPasteOpen(false)}><X/>Kapat</Button></div>}
                 {!pasteOpen&&pasted&&<p className="ev31-import-result"><Check size={16}/>{pasted}</p>}
+                {active&&canIntelligenceAction('/evrak-ekle','create')&&<SmartPaste locations={lokasyonlar} projects={projeler} descriptions={descriptions} disabled={loading||saving||!!partial||!!loadError} onApply={draft=>{
+                    if(!active||loading||savingRef.current||partial||loadError||!canIntelligenceAction('/evrak-ekle','create'))return false;
+                    if(pendingCoinRequest.current){notify('warning','Önce bekleyen güvenli kaydı aynı bilgilerle doğrulayın.');return false;}
+                    const apply=()=>{setForm(draft);setPasteOpen(false);setPasted('Akıllı yapıştırma · Taslak aktarıldı');notify('success','Taslağa aktarıldı. Kaydetmeden önce kontrol edin.');};
+                    if(isDirty)ask('Taslak değiştirilsin mi?','Mevcut kaydedilmemiş taslak önizlemedeki bilgilerle değiştirilecek.','Taslağı değiştir',apply,true);else apply();
+                    return true;
+                }}/>}
                 <div className="ev31-grid">
                     <Section icon={Layers} title="Projeler" note="Proje başına sefer sayısını girin." action={<Button onClick={()=>addRow('projeler')}><Plus/>Proje ekle</Button>}><div className="evora-data-row evora-row-header"><span>#</span><span>Proje</span><span>Sefer sayısı</span><span/></div><div className="evora-row-list" data-group="projeler">{form.projeler.map((p,i)=><div className="evora-data-row" key={i}><span className="evora-row-index">{i+1}</span><SearchChoice items={projeler} labelKey="proje" label={`${i+1}. proje`} placeholder="Proje ara veya seç" value={p.projeid} onChange={v=>updateRow('projeler',i,'projeid',v)}/><input aria-label={`${i+1}. sefer sayısı`} required min="0" step="1" type="number" className="evora-field" placeholder="0" value={p.sefersayisi} onChange={e=>updateRow('projeler',i,'sefersayisi',e.target.value)}/><div className="evora-row-end">{form.projeler.length>1&&<Button tone="danger" aria-label="Proje satırını sil" onClick={()=>removeRow('projeler',i)}><Trash2/></Button>}</div></div>)}</div></Section>
-                    <Section icon={List} title="Sefer detayları" note="İsteğe bağlı. Girilen sefer numarası ve açıklama birlikte doldurulmalı." action={<Button onClick={()=>addRow('seferler')}><Plus/>Sefer ekle</Button>}><div className="evora-data-row evora-data-row--detail evora-row-header"><span>#</span><span>Sefer no</span><span>Açıklama</span><span/></div><div className="evora-row-list" data-group="seferler">{form.seferler.map((s,i)=><div className="evora-data-row evora-data-row--detail" key={i}><span className="evora-row-index">{i+1}</span><input aria-label={`${i+1}. sefer no`} className={`evora-field ${counts.get(normalizeSeferNo(s.seferno))>1?'evora-invalid':''}`} value={s.seferno} placeholder="Sefer no" onChange={e=>updateRow('seferler',i,'seferno',e.target.value)}/><select aria-label={`${i+1}. sefer açıklaması`} className="evora-field" value={s.aciklama} onChange={e=>updateRow('seferler',i,'aciklama',e.target.value)}><option value="">Açıklama seçin</option>{s.aciklama&&!descriptions.includes(s.aciklama)&&<option value={s.aciklama}>{s.aciklama}</option>}{descriptions.map(d=><option key={d} value={d}>{d}</option>)}</select><div className="evora-row-end">{form.seferler.length>1&&<Button tone="danger" aria-label="Sefer satırını sil" onClick={()=>removeRow('seferler',i)}><Trash2/></Button>}</div></div>)}</div>{duplicates.length>0&&<p className="evora-error-note" role="alert"><AlertTriangle size={14} style={{display:'inline'}}/> Mükerrer sefer: {duplicates.map(([k,n])=>`${k} (${n})`).join(', ')}</p>}{!validDetails&&<p className="evora-error-note">Eksik sefer detayını tamamlayın veya satırı temizleyin.</p>}</Section>
+                    <Section icon={List} title="Sefer detayları" note="İsteğe bağlı. Girilen sefer numarası ve açıklama birlikte doldurulmalı." action={<Button onClick={()=>addRow('seferler')}><Plus/>Sefer ekle</Button>}><EvoraBulkTripsV128 rows={form.seferler} onAdd={entries=>setForm(f=>({...f,seferler:mergeBulkTripRows(f.seferler,entries)}))}/><div className="evora-data-row evora-data-row--detail evora-row-header"><span>#</span><span>Sefer no</span><span>Açıklama</span><span/></div><div className="evora-row-list" data-group="seferler">{form.seferler.map((s,i)=><div className="evora-data-row evora-data-row--detail" key={i}><span className="evora-row-index">{i+1}</span><input aria-label={`${i+1}. sefer no`} className={`evora-field ${counts.get(normalizeSeferNo(s.seferno))>1?'evora-invalid':''}`} value={s.seferno} placeholder="Sefer no" onChange={e=>updateRow('seferler',i,'seferno',e.target.value)}/><select aria-label={`${i+1}. sefer açıklaması`} className="evora-field" value={s.aciklama} onChange={e=>updateRow('seferler',i,'aciklama',e.target.value)}><option value="">Açıklama seçin</option>{s.aciklama&&!descriptions.includes(s.aciklama)&&<option value={s.aciklama}>{s.aciklama}</option>}{descriptions.map(d=><option key={d} value={d}>{d}</option>)}</select><div className="evora-row-end">{form.seferler.length>1&&<Button tone="danger" aria-label="Sefer satırını sil" onClick={()=>removeRow('seferler',i)}><Trash2/></Button>}</div></div>)}</div>{duplicates.length>0&&<p className="evora-error-note" role="alert"><AlertTriangle size={14} style={{display:'inline'}}/> Mükerrer sefer: {duplicates.map(([k,n])=>`${k} (${n})`).join(', ')}</p>}{!validDetails&&<p className="evora-error-note">Eksik sefer detayını tamamlayın veya satırı temizleyin.</p>}</Section>
                 </div>
             </fieldset>
-            <div className="ev31-bottom"><div className="evora-summary"><div><span>Proje satırı</span><strong>{form.projeler.length}</strong></div><div><span>Toplam sefer</span><strong>{toplamSeferSayisi}</strong></div><div><span>Sefer detayı</span><strong>{form.seferler.filter(s=>s.seferno).length}</strong></div><div><span>Kontrol</span><strong style={{fontSize:15,color:duplicates.length?'var(--ev-error)':canSubmit?'var(--ev-ok)':'var(--ev-muted)'}}>{duplicates.length?'Mükerrer var':canSubmit?'Kayda hazır':!validBasics?'Tarih / lokasyon gerekli':!validProjects?'Proje bilgisi gerekli':!validDetails?'Sefer detayı eksik':'Bekleniyor'}</strong></div></div><div className="evora-savebar"><p>{saving?'Kaydediliyor…':partial?'Mevcut kayıt kontrol edilmeli.':isDirty?'Taslak otomatik saklanır.':'Yeni evrak bilgilerini girin.'} <span className="ev31-shortcut">Ctrl + S</span></p><div className="evora-actions"><Button onClick={clearAll} disabled={saving||!!partial}><Trash2/>Temizle</Button><Button id="evora-evrak-submit" type="submit" tone="primary" disabled={!canSubmit}><Save/>Evrakı kaydet</Button></div></div></div>
+            <div className="ev31-bottom"><div className="evora-summary"><div><span>Proje satırı</span><strong>{form.projeler.length}</strong></div><div><span>Toplam sefer</span><strong>{toplamSeferSayisi}</strong></div><div><span>Sefer detayı</span><strong>{form.seferler.filter(s=>s.seferno).length}</strong></div><div><span>Kontrol</span><strong style={{fontSize:15,color:duplicates.length?'var(--ev-error)':canSubmit?'var(--ev-ok)':'var(--ev-muted)'}}>{duplicates.length?'Mükerrer var':canSubmit?'Kayda hazır':!validBasics?'Tarih / lokasyon gerekli':!validProjects?'Proje bilgisi gerekli':!validDetails?'Sefer detayı eksik':'Bekleniyor'}</strong></div></div><div className="evora-savebar"><p>{saving?'Kaydediliyor…':partial?'Mevcut kayıt kontrol edilmeli.':isDirty?'Taslak otomatik saklanır.':'Yeni evrak bilgilerini girin.'} {estimatedReward&&!saving&&!partial&&canSubmit&&<strong style={{marginLeft:8}}>+{estimatedReward.xp.toLocaleString('tr-TR')} XP</strong>} <span className="ev31-shortcut">Ctrl + S</span></p><div className="evora-actions"><Button onClick={clearAll} disabled={saving||!!partial}><Trash2/>Temizle</Button><Button id="evora-evrak-submit" type="submit" tone="primary" disabled={!canSubmit}><Save/>Evrakı kaydet</Button></div></div></div>
         </form>
         {active&&confirm&&<EvoraConfirm {...confirm} onCancel={()=>setConfirm(null)} onConfirm={()=>{const action=confirm.action;setConfirm(null);action();}}/>}
         {active&&!saving&&!loading&&!confirm&&celebration&&<EvoraCelebration {...celebration}/>}
         {active&&(loading||saving)&&<EvoraLoading message={saving?'Evrak kaydediliyor…':'Evrak ekranı hazırlanıyor…'} detail={saving?'Kayıt ve sefer bilgileri işleniyor.':'Lokasyon ve proje bilgileri yükleniyor.'}/>}
     </div></Layout>;
 }
+

@@ -1,0 +1,20 @@
+/* V116: consistent line icons, scoped to navigation, not profile rewards. */
+.ets-header.ev116-nav{--ev116-muted:#52657d;--ev116-active:#315fc6;--ev116-hover:rgba(53,105,190,.08);--ev116-accent:rgba(77,99,225,.12);--ev116-line:rgba(80,110,160,.19)}
+.dark .ets-header.ev116-nav{--ev116-muted:#aabbd0;--ev116-active:#b8baff;--ev116-hover:rgba(143,171,215,.09);--ev116-accent:rgba(119,105,246,.14);--ev116-line:rgba(151,172,211,.16)}
+.ets-header.ev116-nav .ets-v1-nav-button{position:relative;gap:8px;min-height:40px;padding:8px 10px;border:1px solid transparent!important;border-radius:9px;background:transparent!important;color:var(--ev116-muted)!important;box-shadow:none!important;font-weight:650;letter-spacing:0;transition:color .16s,background .16s}
+.ets-header.ev116-nav .ets-v1-nav-button:hover,.ets-header.ev116-nav .ets-v1-nav-button[aria-expanded=true]{background:var(--ev116-hover)!important;color:var(--ev116-active)!important}
+.ets-header.ev116-nav .ets-v1-nav-button.is-active{background:var(--ev116-accent)!important;color:var(--ev116-active)!important}
+.ets-header.ev116-nav .ets-v1-nav-button.is-active:after{content:'';position:absolute;bottom:0;left:12px;right:12px;height:2px;border-radius:2px;background:currentColor;opacity:.8;pointer-events:none}
+.ets-header.ev116-nav :is(.ets-v1-nav-button,.ets-v1-dropdown button,.ets-v1-mobile-toggle,.ets-header-actions>button,.ets-header-tabs .group>span:first-of-type)>svg{width:18px;height:18px;flex:none;color:inherit!important;stroke:currentColor!important;stroke-width:1.75;fill:none!important;background:none!important;box-shadow:none!important;filter:none!important;padding:0!important;border:0!important;border-radius:0!important}
+.ets-header.ev116-nav .ets-v1-nav-button>svg:nth-of-type(2){width:12px;height:12px;opacity:.7}
+.ets-header.ev116-nav .ets-v1-dropdown{border-radius:12px; padding:6px}
+.ets-header.ev116-nav .ets-v1-dropdown button{color:var(--ev116-muted);gap:10px;min-height:38px}
+.ets-header.ev116-nav .ets-v1-dropdown button:hover,.ets-header.ev116-nav .ets-v1-dropdown button.is-active{color:var(--ev116-active)!important;background:var(--ev116-accent)!important}
+.ets-header.ev116-nav .ets-header-actions{gap:5px}
+.ets-header.ev116-nav .ets-header-actions>button{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;min-height:36px;min-width:36px;border:1px solid transparent!important;border-radius:9px;background:transparent!important;color:var(--ev116-muted)!important;box-shadow:none!important;transition:background .16s,color .16s}
+.ets-header.ev116-nav .ets-header-actions>button:hover{color:var(--ev116-active)!important;background:var(--ev116-hover)!important;border-color:var(--ev116-line)!important}
+.ets-header.ev116-nav .ets-header-actions>button[title="Çıkış"]:hover{color:#e66d78!important;background:rgba(225,74,92,.09)!important}
+.ets-header.ev116-nav :is(.ets-v1-nav-button,.ets-v1-dropdown button,.ets-header-actions>button,.ets-v1-mobile-toggle):focus-visible{outline:2px solid var(--ev116-active);outline-offset:2px}
+@media(max-width:1450px){.ets-header.ev116-nav .ets-v1-nav-button{padding-inline:7px;gap:6px}.ets-header.ev116-nav .ets-header-actions{gap:3px}}
+@media(max-width:640px){.ets-header.ev116-nav .ets-header-actions>button{min-width:32px;min-height:32px;height:32px}}
+@media(prefers-reduced-motion:reduce){.ets-header.ev116-nav :is(.ets-v1-nav-button,.ets-v1-dropdown button,.ets-header-actions>button){transition:none!important}}

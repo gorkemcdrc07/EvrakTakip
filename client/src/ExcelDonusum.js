@@ -1,3 +1,4 @@
+import {awardCompletedOperation,operationOwner} from './EvoraOperationRewardsV130';
 // ==========================
 // 📌 IMPORTLAR
 // ==========================
@@ -486,9 +487,10 @@ export default function ExcelDonusum() {
 
     const busy = isLoading || !!exportBusy;
     const runExport = async (label, action) => {
+        const rewardOwner=operationOwner();
         if (busy || !visibleColumns.length) return;
         setExportBusy(label);
-        try { await new Promise(resolve => setTimeout(resolve, 60)); await action(); evoraToast('success', label + ' dosyası hazırlandı.'); }
+        try { await new Promise(resolve => setTimeout(resolve, 60)); await action(); if(rows.length)void awardCompletedOperation('excel_word',[[label,visibleColumns.map(c=>c.name),rows.map(row=>visibleColumns.map(c=>row[Number(c.id.split('-')[1])]??'—'))]],0,rewardOwner); evoraToast('success', label + ' dosyası hazırlandı.'); }
         catch (e) { console.error(e); evoraToast('error', label + ' dosyası oluşturulamadı.'); }
         finally { setExportBusy(''); }
     };
